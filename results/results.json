@@ -247,6 +247,180 @@
       },
       "n_queries": 1139
     },
+    "char_cnn_2M": {
+      "overall_single": {
+        "n": 1031,
+        "n_single": 1031,
+        "n_multi": 0,
+        "hit@1": 0.1591,
+        "hit@4": 0.3288,
+        "hit@6": 0.3783,
+        "hit@10": 0.42,
+        "mrr": 0.2383,
+        "distance_to_bar": {
+          "hit@1_gap": 0.6409,
+          "hit@10_gap": 0.579,
+          "clears_bar": false
+        }
+      },
+      "novel_phrasing": {
+        "n": 1031,
+        "n_single": 1031,
+        "n_multi": 0,
+        "hit@1": 0.1591,
+        "hit@4": 0.3288,
+        "hit@6": 0.3783,
+        "hit@10": 0.42,
+        "mrr": 0.2383,
+        "distance_to_bar": {
+          "hit@1_gap": 0.6409,
+          "hit@10_gap": 0.579,
+          "clears_bar": false
+        }
+      },
+      "multi_answer": {
+        "n": 108,
+        "n_single": 0,
+        "n_multi": 108,
+        "coverage@1": 0.1069,
+        "hit@1_any": 0.5,
+        "coverage@4": 0.2849,
+        "hit@4_any": 0.7315,
+        "coverage@6": 0.3262,
+        "hit@6_any": 0.7593,
+        "coverage@10": 0.4,
+        "hit@10_any": 0.8241,
+        "distance_to_bar": {
+          "coverage@10_gap": 0.599,
+          "clears_coverage_bar": false
+        }
+      },
+      "by_kind": {
+        "symptom": {
+          "n": 656,
+          "n_single": 656,
+          "n_multi": 0,
+          "hit@1": 0.0945,
+          "hit@4": 0.247,
+          "hit@6": 0.2851,
+          "hit@10": 0.3323,
+          "mrr": 0.1675
+        },
+        "assoc": {
+          "n": 375,
+          "n_single": 375,
+          "n_multi": 0,
+          "hit@1": 0.272,
+          "hit@4": 0.472,
+          "hit@6": 0.5413,
+          "hit@10": 0.5733,
+          "mrr": 0.362
+        }
+      },
+      "invalid_slug_rate": 0.0,
+      "ci95": {
+        "hit@1": [
+          0.1377,
+          0.1785
+        ],
+        "hit@10": [
+          0.3899,
+          0.451
+        ],
+        "coverage@10": [
+          0.3488,
+          0.4548
+        ]
+      },
+      "n_queries": 1139
+    },
+    "char_cnn_8M": {
+      "overall_single": {
+        "n": 1031,
+        "n_single": 1031,
+        "n_multi": 0,
+        "hit@1": 0.2221,
+        "hit@4": 0.4025,
+        "hit@6": 0.4743,
+        "hit@10": 0.5276,
+        "mrr": 0.3143,
+        "distance_to_bar": {
+          "hit@1_gap": 0.5779,
+          "hit@10_gap": 0.4714,
+          "clears_bar": false
+        }
+      },
+      "novel_phrasing": {
+        "n": 1031,
+        "n_single": 1031,
+        "n_multi": 0,
+        "hit@1": 0.2221,
+        "hit@4": 0.4025,
+        "hit@6": 0.4743,
+        "hit@10": 0.5276,
+        "mrr": 0.3143,
+        "distance_to_bar": {
+          "hit@1_gap": 0.5779,
+          "hit@10_gap": 0.4714,
+          "clears_bar": false
+        }
+      },
+      "multi_answer": {
+        "n": 108,
+        "n_single": 0,
+        "n_multi": 108,
+        "coverage@1": 0.1238,
+        "hit@1_any": 0.5833,
+        "coverage@4": 0.3608,
+        "hit@4_any": 0.8981,
+        "coverage@6": 0.4503,
+        "hit@6_any": 0.9074,
+        "coverage@10": 0.5394,
+        "hit@10_any": 0.9537,
+        "distance_to_bar": {
+          "coverage@10_gap": 0.4596,
+          "clears_coverage_bar": false
+        }
+      },
+      "by_kind": {
+        "symptom": {
+          "n": 656,
+          "n_single": 656,
+          "n_multi": 0,
+          "hit@1": 0.1372,
+          "hit@4": 0.311,
+          "hit@6": 0.378,
+          "hit@10": 0.4375,
+          "mrr": 0.2268
+        },
+        "assoc": {
+          "n": 375,
+          "n_single": 375,
+          "n_multi": 0,
+          "hit@1": 0.3707,
+          "hit@4": 0.5627,
+          "hit@6": 0.6427,
+          "hit@10": 0.6853,
+          "mrr": 0.4673
+        }
+      },
+      "invalid_slug_rate": 0.0,
+      "ci95": {
+        "hit@1": [
+          0.1979,
+          0.2473
+        ],
+        "hit@10": [
+          0.4976,
+          0.5587
+        ],
+        "coverage@10": [
+          0.4924,
+          0.5869
+        ]
+      },
+      "n_queries": 1139
+    },
     "router_0.5B": {
       "overall_single": {
         "n": 1031,

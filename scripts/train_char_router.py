@@ -27,10 +27,13 @@ import common
 PAD = 0
 MAXLEN = 192  # queries are p95 ~173 chars (fewer after accent/punct stripping); 192 covers them
 VOCAB = 28    # 0=pad, 1-26=a-z, 27=space
-SIZES = {
-    "2M":  dict(d=256, layers=2, heads=4,  ff=1024),
-    "15M": dict(d=512, layers=4, heads=8,  ff=2048),
-    "50M": dict(d=768, layers=6, heads=12, ff=3072),
+# char-CNN (Zhang 2015 / TextCNN): convolutions instead of attention -> O(L) not O(L^2), so it's
+# ~10-50x faster than the transformer on CPU/DirectML and doesn't blow up memory. Sizes are a knob.
+SIZES = {   # labels are nominal; actual param counts printed at runtime (~1.3/3.9/10/18M)
+    "2M":  dict(d=128, ch=256,  kernels=(3, 4, 5, 7)),
+    "8M":  dict(d=256, ch=512,  kernels=(3, 4, 5, 7)),
+    "16M": dict(d=448, ch=896,  kernels=(3, 4, 5, 7)),
+    "32M": dict(d=640, ch=1280, kernels=(3, 4, 5, 7)),
 }
 
 
@@ -56,29 +59,24 @@ def encode(s):
 def build_model(size, n_classes):
     import torch
     import torch.nn as nn
+    import torch.nn.functional as F
     cfg = SIZES[size]
-    d = cfg["d"]
+    d, ch, kernels = cfg["d"], cfg["ch"], cfg["kernels"]
 
-    class CharRouter(nn.Module):
+    class CharCNN(nn.Module):
         def __init__(self):
             super().__init__()
             self.emb = nn.Embedding(VOCAB, d, padding_idx=PAD)
-            self.pos = nn.Parameter(torch.zeros(1, MAXLEN, d))
-            layer = nn.TransformerEncoderLayer(d, cfg["heads"], cfg["ff"], dropout=0.2,
-                                               batch_first=True, norm_first=True, activation="gelu")
-            self.enc = nn.TransformerEncoder(layer, cfg["layers"])
-            self.drop = nn.Dropout(0.3)
-            self.head = nn.Linear(d, n_classes)
+            self.convs = nn.ModuleList([nn.Conv1d(d, ch, k, padding=k // 2) for k in kernels])
+            self.drop = nn.Dropout(0.15)
+            self.head = nn.Linear(ch * len(kernels), n_classes)
 
         def forward(self, ids):
-            pad = ids == PAD
-            h = self.emb(ids) + self.pos[:, : ids.size(1)]
-            h = self.enc(h, src_key_padding_mask=pad)
-            valid = (~pad).float().unsqueeze(-1)
-            pooled = (h * valid).sum(1) / valid.sum(1).clamp(min=1.0)
-            return self.head(self.drop(pooled))
+            x = self.emb(ids).transpose(1, 2)                       # [B, d, L]
+            feats = [F.relu(conv(x)).amax(dim=2) for conv in self.convs]  # each [B, ch] (global max-pool)
+            return self.head(self.drop(torch.cat(feats, dim=1)))
 
-    return CharRouter()
+    return CharCNN()
 
 
 def main():
@@ -87,7 +85,7 @@ def main():
     ap.add_argument("--device", default="cpu")
     ap.add_argument("--epochs", type=int, default=40)
     ap.add_argument("--batch", type=int, default=64)
-    ap.add_argument("--lr", type=float, default=3e-4)
+    ap.add_argument("--lr", type=float, default=1e-3)   # grad-clipping keeps 1e-3 stable (was diverging without)
     ap.add_argument("--topk", type=int, default=10)
     args = ap.parse_args()
     common.set_seed()
@@ -131,7 +129,9 @@ def main():
             xb, yb = X[idx].to(dev), Y[idx].to(dev)
             logits = model(xb)
             loss = lossf(logits, yb)
-            opt.zero_grad(); loss.backward(); opt.step(); sched.step()
+            opt.zero_grad(); loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)   # stability (stops divergence)
+            opt.step(); sched.step()
             tot += loss.item()
         if (ep + 1) % 5 == 0 or ep == 0:
             print(f"  epoch {ep+1}/{args.epochs} loss={tot/math.ceil(len(pairs)/args.batch):.3f} ({time.time()-t0:.0f}s)", flush=True)
