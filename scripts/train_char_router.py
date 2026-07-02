@@ -1,0 +1,167 @@
+"""Arm D — tiny FROM-SCRATCH character-level router (classifier), Emil's idea.
+
+Query -> chars (a-z + space, accents stripped, lowercased, <=256) -> a small Transformer
+encoder -> masked mean-pool -> softmax over the 672 memory indices. No 152k-vocab loss (so no
+DirectML OOM), no pretraining, trains on CPU in minutes. invalid-slug rate 0 by construction
+(the classes ARE the slugs). This isolates the question: does the router's associative win come
+from the ROUTING FORMULATION, or from the base model's PRETRAINED franglais semantics? A
+from-scratch net has no pretraining, so its associative score is the answer.
+
+Size is a knob to trace the from-scratch scaling curve (does bigger help assoc, or just overfit?).
+
+Usage:
+  python scripts/train_char_router.py --size 2M  --device cpu   # ~2M params, CPU, minutes
+  python scripts/train_char_router.py --size 15M --device cpu
+  python scripts/train_char_router.py --size 50M --device dml   # GPU (no 152k loss -> trivial mem)
+Then: python scripts/eval.py --preds data/preds_char_2M.jsonl --arm D --label char_2M --out results/eval_char_2M.json
+"""
+import argparse
+import json
+import math
+import time
+import unicodedata
+from pathlib import Path
+
+import common
+
+PAD = 0
+MAXLEN = 192  # queries are p95 ~173 chars (fewer after accent/punct stripping); 192 covers them
+VOCAB = 28    # 0=pad, 1-26=a-z, 27=space
+SIZES = {
+    "2M":  dict(d=256, layers=2, heads=4,  ff=1024),
+    "15M": dict(d=512, layers=4, heads=8,  ff=2048),
+    "50M": dict(d=768, layers=6, heads=12, ff=3072),
+}
+
+
+def preprocess(s):
+    """Franglais -> lowercase latin letters + single spaces (accents stripped)."""
+    s = "".join(c for c in unicodedata.normalize("NFKD", s) if not unicodedata.combining(c))
+    s = s.lower()
+    out = []
+    prev_sp = False
+    for c in s:
+        if "a" <= c <= "z":
+            out.append(c); prev_sp = False
+        elif not prev_sp:
+            out.append(" "); prev_sp = True
+    return "".join(out).strip()
+
+
+def encode(s):
+    ids = [(ord(c) - 96) if c != " " else 27 for c in preprocess(s)][:MAXLEN]
+    return ids + [PAD] * (MAXLEN - len(ids))
+
+
+def build_model(size, n_classes):
+    import torch
+    import torch.nn as nn
+    cfg = SIZES[size]
+    d = cfg["d"]
+
+    class CharRouter(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.emb = nn.Embedding(VOCAB, d, padding_idx=PAD)
+            self.pos = nn.Parameter(torch.zeros(1, MAXLEN, d))
+            layer = nn.TransformerEncoderLayer(d, cfg["heads"], cfg["ff"], dropout=0.2,
+                                               batch_first=True, norm_first=True, activation="gelu")
+            self.enc = nn.TransformerEncoder(layer, cfg["layers"])
+            self.drop = nn.Dropout(0.3)
+            self.head = nn.Linear(d, n_classes)
+
+        def forward(self, ids):
+            pad = ids == PAD
+            h = self.emb(ids) + self.pos[:, : ids.size(1)]
+            h = self.enc(h, src_key_padding_mask=pad)
+            valid = (~pad).float().unsqueeze(-1)
+            pooled = (h * valid).sum(1) / valid.sum(1).clamp(min=1.0)
+            return self.head(self.drop(pooled))
+
+    return CharRouter()
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--size", default="2M", choices=list(SIZES.keys()))
+    ap.add_argument("--device", default="cpu")
+    ap.add_argument("--epochs", type=int, default=40)
+    ap.add_argument("--batch", type=int, default=64)
+    ap.add_argument("--lr", type=float, default=3e-4)
+    ap.add_argument("--topk", type=int, default=10)
+    args = ap.parse_args()
+    common.set_seed()
+
+    import os
+    import torch
+    import torch.nn as nn
+    dev = args.device
+    if dev == "dml":
+        import torch_directml
+        dev = torch_directml.device()
+    elif dev == "cpu":
+        torch.set_num_threads(os.cpu_count() or 4)   # use all cores for CPU training
+
+    slugs = (common.path("data_dir") / "slugs.txt").read_text(encoding="utf-8").split()
+    slug2idx = {s: i for i, s in enumerate(slugs)}
+    pairs = [p for p in common.read_jsonl(common.path("data_dir") / "train_aug.jsonl") if p["slug"] in slug2idx]
+    X = torch.tensor([encode(p["query"]) for p in pairs], dtype=torch.long)
+    Y = torch.tensor([slug2idx[p["slug"]] for p in pairs], dtype=torch.long)
+    print(f"{len(pairs)} pairs, {len(slugs)} classes, size={args.size}", flush=True)
+
+    model = build_model(args.size, len(slugs)).to(dev)
+    n_params = sum(p.numel() for p in model.parameters())
+    print(f"params: {n_params/1e6:.1f}M", flush=True)
+
+    opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
+    steps = math.ceil(len(pairs) / args.batch) * args.epochs
+    warm = int(0.05 * steps)
+    sched = torch.optim.lr_scheduler.LambdaLR(
+        opt, lambda s: min(1.0, s / max(1, warm)) * max(0.0, (steps - s) / max(1, steps - warm)))
+    lossf = nn.CrossEntropyLoss()
+
+    t0 = time.time()
+    model.train()
+    gen = torch.Generator().manual_seed(42)
+    for ep in range(args.epochs):
+        perm = torch.randperm(len(pairs), generator=gen)
+        tot = 0.0
+        for i in range(0, len(pairs), args.batch):
+            idx = perm[i:i + args.batch]
+            xb, yb = X[idx].to(dev), Y[idx].to(dev)
+            logits = model(xb)
+            loss = lossf(logits, yb)
+            opt.zero_grad(); loss.backward(); opt.step(); sched.step()
+            tot += loss.item()
+        if (ep + 1) % 5 == 0 or ep == 0:
+            print(f"  epoch {ep+1}/{args.epochs} loss={tot/math.ceil(len(pairs)/args.batch):.3f} ({time.time()-t0:.0f}s)", flush=True)
+
+    # --- inference on held-out (single) + multigold (multi) ---
+    model.eval()
+    out = common.path("data_dir") / f"preds_char_{args.size}.jsonl"
+    items = [("single", p) for p in common.read_jsonl(common.path("data_dir") / "heldout.jsonl")]
+    mg = common.path("data_dir") / "multigold.jsonl"
+    if mg.exists():
+        items += [("multi", p) for p in common.read_jsonl(mg)]
+
+    def rank(query):
+        with torch.no_grad():
+            x = torch.tensor([encode(query)], dtype=torch.long).to(dev)
+            top = model(x)[0].topk(args.topk).indices.tolist()
+        return [slugs[i] for i in top]
+
+    recs = []
+    for kind, p in items:
+        if kind == "single":
+            gold = p["gold"] if "gold" in p else [p["slug"]]
+            recs.append({"query": p["query"], "kind": p["kind"], "gold": gold,
+                         "source": p.get("source"), "ranked": rank(p["query"])})
+        else:
+            recs.append({"query": p["query"], "kind": "multi", "gold": p["slugs"], "ranked": rank(p["query"])})
+    common.write_jsonl(out, recs)
+    print(f"-> {out} ({len(recs)} preds, {n_params/1e6:.1f}M params, {(time.time()-t0)/60:.1f} min)", flush=True)
+    print(f"Now: python scripts/eval.py --preds {out} --arm D --label char_{args.size} --out results/eval_char_{args.size}.json", flush=True)
+
+
+if __name__ == "__main__":
+    main()
