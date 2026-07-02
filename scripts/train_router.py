@@ -36,6 +36,25 @@ def build_examples(pairs, tokenizer, max_len):
     return data
 
 
+def save_lora_ckpt(out_dir, model, gstep, total):
+    """Mid-training checkpoint: only the small LoRA state, copied to CPU (device→host copy works
+    on DirectML; a full model.to('cpu') mid-run would stall training and add a power-ramp spike)."""
+    import torch
+    from peft import get_peft_model_state_dict
+    sd = {k: v.detach().to("cpu") for k, v in get_peft_model_state_dict(model).items()}
+    torch.save(sd, out_dir / "train_ckpt.pt")
+    (out_dir / "train_ckpt.json").write_text(
+        json.dumps({"gstep": gstep, "total_gsteps": total}), encoding="utf-8")
+
+
+def load_lora_ckpt(out_dir, model):
+    """Load a mid-training LoRA checkpoint into `model` (call while model is still on CPU)."""
+    import torch
+    from peft import set_peft_model_state_dict
+    set_peft_model_state_dict(model, torch.load(out_dir / "train_ckpt.pt", map_location="cpu"))
+    return json.loads((out_dir / "train_ckpt.json").read_text())["gstep"]
+
+
 def collate(batch, pad_id):
     maxlen = max(len(x[0]) for x in batch)
     input_ids, labels, attn = [], [], []
@@ -85,6 +104,10 @@ def main():
                     help="use HF's built-in loss (full-vocab fp32; only safe for tiny vocab / 0.5B)")
     ap.add_argument("--grad-ckpt", action="store_true",
                     help="gradient checkpointing — frees trunk activation memory so a bigger batch fits (slower/step)")
+    ap.add_argument("--ckpt-every", type=int, default=100,
+                    help="save a resumable LoRA checkpoint every N optimizer steps (mid-epoch crash-resilience)")
+    ap.add_argument("--no-resume", dest="resume", action="store_false", default=True,
+                    help="ignore any existing mid-training checkpoint and train from scratch")
     args = ap.parse_args()
     common.set_seed()
 
@@ -116,6 +139,24 @@ def main():
                       lora_dropout=AB["lora"]["dropout"], target_modules=AB["lora"]["target_modules"],
                       task_type="CAUSAL_LM")
     model = get_peft_model(model, lora)
+
+    out_dir = common.path("runs_dir") / f"router_{args.size}"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    ckpt_json = out_dir / "train_ckpt.json"
+
+    bs, accum = args.batch, args.accum
+    opt_steps_per_epoch = max(1, math.ceil(len(examples) / bs) // accum)
+    total_gsteps = opt_steps_per_epoch * args.epochs
+
+    # resume from a mid-training checkpoint if one exists (load on CPU, before .to(device),
+    # to sidestep DirectML's opaque-tensor read issue) — crash-resilience for long 3B runs.
+    start_gstep = 0
+    if args.resume and ckpt_json.exists():
+        m = json.loads(ckpt_json.read_text())
+        if m.get("gstep", 0) < m.get("total_gsteps", total_gsteps):
+            start_gstep = load_lora_ckpt(out_dir, model)
+            print(f"[resume] checkpoint at gstep {start_gstep}/{total_gsteps} -> continuing", flush=True)
+
     if args.grad_ckpt:
         model.enable_input_require_grads()              # let grad reach LoRA through the frozen base
         model.gradient_checkpointing_enable()
@@ -124,23 +165,21 @@ def main():
     model.to(device)
     model.train()
     model.print_trainable_parameters()
-    print(f"loss=completion-only" if args.efficient_loss else "loss=hf-builtin",
-          f"grad_ckpt={args.grad_ckpt}", flush=True)
+    print(("loss=completion-only" if args.efficient_loss else "loss=hf-builtin"),
+          f"grad_ckpt={args.grad_ckpt} ckpt_every={args.ckpt_every} total_gsteps={total_gsteps}", flush=True)
 
-    bs = args.batch
-    accum = args.accum
     opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=AB["train"]["lr"])
-    steps_per_epoch = math.ceil(len(examples) / bs)
-    total_steps = steps_per_epoch * args.epochs
-    warmup = int(AB["train"]["warmup_ratio"] * total_steps)
+    warmup = int(AB["train"]["warmup_ratio"] * total_gsteps)
     sched = torch.optim.lr_scheduler.LambdaLR(
-        opt, lambda s: min(1.0, s / max(1, warmup)) * max(0.0, (total_steps - s) / max(1, total_steps - warmup)))
+        opt, lambda s: min(1.0, s / max(1, warmup)) * max(0.0, (total_gsteps - s) / max(1, total_gsteps - warmup)))
+    for _ in range(start_gstep):                        # fast-forward the LR schedule to the resumed step
+        sched.step()
 
     t0 = time.time()
-    gstep = 0
-    for ep in range(args.epochs):
+    gstep = start_gstep
+    while gstep < total_gsteps:                         # step-budget loop (resumable at any gstep)
         random.shuffle(examples)
-        running = 0.0
+        running = n_batches = 0
         for i in range(0, len(examples), bs):
             batch = examples[i:i + bs]
             input_ids, attn, labels = collate(batch, tok.pad_token_id)
@@ -157,23 +196,27 @@ def main():
                 raw_loss = completion_loss(model, input_ids, attn, labels, keep.to(device))
             else:
                 raw_loss = model(input_ids=input_ids, attention_mask=attn, labels=labels).loss
-            loss = raw_loss / accum
-            loss.backward()
-            running += raw_loss.item()
+            (raw_loss / accum).backward()
+            running += raw_loss.item(); n_batches += 1
             if ((i // bs) + 1) % accum == 0:
                 opt.step(); sched.step(); opt.zero_grad(); gstep += 1
-        print(f"epoch {ep+1}/{args.epochs} loss={running/steps_per_epoch:.4f} "
+                if gstep % args.ckpt_every == 0:
+                    save_lora_ckpt(out_dir, model, gstep, total_gsteps)
+                    print(f"[ckpt] gstep {gstep}/{total_gsteps} ({time.time()-t0:.0f}s)", flush=True)
+                if gstep >= total_gsteps:
+                    break
+        print(f"pass: gstep {gstep}/{total_gsteps} loss={running/max(1,n_batches):.4f} "
               f"({time.time()-t0:.0f}s)", flush=True)
 
-    out_dir = common.path("runs_dir") / f"router_{args.size}"
-    out_dir.mkdir(parents=True, exist_ok=True)
     model.to("cpu")  # DirectML tensors are OpaqueTensorImpl -> peft save can't read storage
     model.save_pretrained(str(out_dir))
     tok.save_pretrained(str(out_dir))
     meta = {"base": base, "size": args.size, "device": str(device), "epochs": args.epochs,
             "n_examples": len(examples), "lora": AB["lora"], "train": AB["train"],
-            "train_minutes": round((time.time() - t0) / 60, 1)}
+            "total_gsteps": total_gsteps, "train_minutes": round((time.time() - t0) / 60, 1)}
     (out_dir / "train_meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    for f in ("train_ckpt.pt", "train_ckpt.json"):      # training done -> drop mid-run checkpoint
+        (out_dir / f).unlink(missing_ok=True)
     print(f"saved adapter -> {out_dir} ({meta['train_minutes']} min)", flush=True)
     gpu_guard.release(model, opt)
 
