@@ -234,6 +234,42 @@ rarely misses a sub-topic). The multilingual e5 baseline already handles the mul
 splitting it into ~3.15 sub-queries and round-robin-unioning the top hits added noise rather than
 coverage. A clean negative for decomposition on this corpus.
 
+### 5.4 Arm D — tiny from-scratch character-level CNN
+
+A different question: does the associative advantage need a *pretrained* model at all, or does the
+**routing formulation** carry it? Arm D is the extreme test — a **tiny char-level CNN** (Zhang-style
+convolutions, vocabulary ~42, **no pretraining**) that maps a query's characters straight to a softmax
+over the 672 note indices (a *classifier*, not a generator). It is trained from scratch on the same
+query→slug pairs, with a 10 % validation split and **early stopping on val HIT@10** (§9), so each size is
+compared at its own best, not an arbitrary epoch count.
+
+| char-CNN (from-scratch) | params | assoc H@1 | **assoc H@10** | symptom H@10 | training |
+|---|---|---|---|---|---|
+| 0.5M | ~0.5M | 0.232 | 0.515 | 0.287 | converged |
+| 2M | 1.3M | 0.352 | **0.643** | 0.402 | converged |
+| 8M | 3.9M | 0.371 | 0.685 | 0.438 | @50 ep (fixed) † |
+| 16M | 10.1M | 0.408 | 0.723 | 0.471 | @50 ep (fixed) † |
+| *ref* baseline A | — | 0.275 | 0.579 | 0.669 | — |
+| *ref* Qwen-1.5B router | — | 0.499 | 0.877 | 0.794 | — |
+
+† 8M/16M here are at a *fixed 50 epochs* (undertrained — the converged 2M beats its own 50-epoch value,
+0.643 vs 0.573), so these two **understate**; their converged points are being computed on CPU (see §10 —
+DirectML compute crashes on the RDNA4 launch driver, so the sweep moved to CPU).
+
+**The finding — and it is the sharpest result in the paper.** A **from-scratch tiny char-CNN, with zero
+pretraining, beats the embedding baseline on associative two-hop recall**: the converged 2M (1.3M params!)
+gets HIT@10 0.643 vs the baseline's 0.579, and the trend **scales cleanly** with size (0.515 → 0.643 →
+0.685 → 0.723 across 0.5M→16M — and the 8M/16M points are still undertrained). So the associative
+advantage comes largely from the **routing formulation** — learning the corpus's `[[wikilink]]` graph
+directly from the query→slug pairs — **not** from a base model's pretrained semantics. The formulation is
+the lever.
+
+**But symptom stays weak** (HIT@10 0.29–0.47 vs baseline 0.669): bridging the cause↔symptom vocabulary gap
+*does* need pretrained world knowledge, which a from-scratch char model has none of. So the decomposition
+is clean: **associative = formulation (a tiny scratch model suffices); symptom = pretraining (only the big
+model closes it).** Invalid-slug rate is 0 (the classes *are* the slugs). The deployment consequences of
+this tiny-and-local arm are in §12.
+
 ## 6. Distance to the bar (per subset)
 
 Bar: HIT@1 > 0.80, HIT@10 / coverage@10 > 0.999. Best-of-each distances (router = 1.5B):
@@ -359,13 +395,16 @@ in `results/results.json`.
 - **DirectML / RDNA4 limits shaped the sweep.** The 152k-vocab cross-entropy OOM'd DirectML above
   batch ~4; a **completion-only loss** (run the LM head on the slug tokens only, never materialising the
   `[B,L,152k]` fp32 tensor) fixed it, so **0.5B and 1.5B both trained and scored end-to-end on the
-  RX 9070 XT; 3B is a pending overnight run on the same card.** Separately, several hard power-offs
-  (instant cut, no BSOD/WHEA/thermal log) occurred under sustained DirectML compute — consistent with
-  the RDNA4 card's sharp transient spikes tripping the 850 W PSU's OCP; this is electrical, not a
-  software/VRAM issue, and the mitigation is an Adrenalin power-limit/undervolt plus a single gentle
-  long-running process (avoid rapid load/reload churn). A CUDA GPU would remove both the allocator quirk
-  and the hardware-stability risk and is the clean path to the full 0.5/1.5/3B curve. These are
-  *engineering* constraints on completing H2, not methodological threats to the A/B comparison.
+  RX 9070 XT; 3B is a pending run on the same card.** Separately, the machine **hard-reboots under
+  torch-directml compute** (instant cut, and the Windows log shows only event 6008 — **no
+  Kernel-Power-41, no WHEA, no GPU-driver TDR, no bugcheck**). This was first mis-attributed to a PSU
+  transient, but the machine **games at full GPU load with zero crashes**, which rules out the PSU (5 yr
+  850 W), cables, card, and thermals. The crash is specific to the **DirectML *compute* path on the
+  RDNA4 launch driver** (Feb 2025) — mature graphics is fine, immature compute resets the box — a
+  driver/firmware bug a newer driver would likely fix (blocked here by an unrelated headset-driver
+  constraint). The reliable workaround is **CPU** (no DirectML → zero crashes; the tiny char-CNN is only
+  ~2× slower) or **cloud CUDA**. This is an *engineering* constraint on completing the larger sweeps, not
+  a methodological threat to the arm comparisons (every arm is scored by the same held-out and metric code).
 
 ## 11. Implications for a real personal-memory system
 
