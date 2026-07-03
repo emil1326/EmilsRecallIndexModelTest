@@ -263,7 +263,8 @@ compared at its own best, not an arbitrary epoch count.
 
 † 8M/16M here are at a *fixed 50 epochs* (undertrained — the converged 2M beats its own 50-epoch value,
 0.643 vs 0.573), so these two **understate**; their converged points are being computed on CPU (see §10 —
-DirectML compute crashes on the RDNA4 launch driver, so the sweep moved to CPU).
+DirectML compute crashes on the RDNA4 launch driver, so the sweep moved to CPU). The scaling curve is
+plotted in [`arm_d_scaling.svg`](arm_d_scaling.svg) (regenerate with `python scripts/plot_scaling.py`).
 
 **The finding — and it is the sharpest result in the paper.** A **from-scratch tiny char-CNN, with zero
 pretraining, beats the embedding baseline on associative two-hop recall**: the converged 2M (1.3M params!)
