@@ -30,7 +30,11 @@ pending 3B point tests whether it saturates. The router still clears neither abs
 decomposition (Arm C) *lowered* coverage. The comparison is deliberately asymmetric — the router
 was fine-tuned on the corpus's link graph, the baseline is zero-shot on it — so the associative
 win means a router that *learned* the associations generalizes to novel second-hop phrasings that
-cosine similarity cannot bridge.
+cosine similarity cannot bridge. **A striking control (Arm D):** a **tiny from-scratch character-level
+CNN with *no* pretraining** also beats the baseline on associative recall (converged 1.3M-param model:
+HIT@10 0.643 vs 0.579) and scales with size — so the associative advantage is the **routing formulation**
+(learning the link graph), not pretrained semantics; only *symptom* (vocabulary-gap) recall needs the
+pretrained model. This points to a fully local, laptop-CPU deployment (§12).
 
 ## 1. Hypotheses
 
@@ -50,7 +54,7 @@ comparable) sits at ≈0.76 HIT@1 / 0.96 HIT@10 single-answer and **coverage@10 
 multi-answer — so the interesting win, if any, is on **associative + multi-answer**, where
 the embedding system is weak.
 
-## 3. Method — three arms (compare *and* compose)
+## 3. Method — four arms (compare *and* compose)
 
 - **Arm A — baseline.** `intfloat/multilingual-e5-small` dense cosine (with the mandatory
   `query:` / `passage:` prefixes) fused with **BM25**; the dense/BM25 fusion weight is
@@ -68,6 +72,11 @@ the embedding system is weak.
   decomposer's own **topic-recall** (the unrecoverable-miss ceiling). This is an
   established lever (RAG-Fusion / multi-query / sub-question decomposition); the
   contribution is *measuring* it on personal-memory multi-answer against the bar.
+- **Arm D — tiny from-scratch character-level CNN.** A control on the *other* extreme from Arm B: a
+  small char-level CNN (Zhang-style, vocabulary ~42, ~0.5–19M params, **no pretraining**) trained from
+  scratch to classify a query's characters into one of the 672 note indices. It isolates whether the
+  associative advantage is the **routing formulation** or the base model's **pretrained semantics**, and
+  probes how small + local the whole thing can go (§5.4, §12).
 
 ## 4. Experimental setup
 
