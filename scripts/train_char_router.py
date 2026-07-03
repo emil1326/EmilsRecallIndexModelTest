@@ -29,11 +29,13 @@ MAXLEN = 192  # queries are p95 ~173 chars (fewer after accent/punct stripping);
 VOCAB = 28    # 0=pad, 1-26=a-z, 27=space
 # char-CNN (Zhang 2015 / TextCNN): convolutions instead of attention -> O(L) not O(L^2), so it's
 # ~10-50x faster than the transformer on CPU/DirectML and doesn't blow up memory. Sizes are a knob.
-SIZES = {   # labels are nominal; actual param counts printed at runtime (~1.3/3.9/10/18M)
-    "2M":  dict(d=128, ch=256,  kernels=(3, 4, 5, 7)),
-    "8M":  dict(d=256, ch=512,  kernels=(3, 4, 5, 7)),
-    "16M": dict(d=448, ch=896,  kernels=(3, 4, 5, 7)),
-    "32M": dict(d=640, ch=1280, kernels=(3, 4, 5, 7)),
+SIZES = {   # labels are nominal; actual param counts printed at runtime (~0.5/1.3/3.9/10/19/35M)
+    "0.5M": dict(d=64,  ch=128,  kernels=(3, 4, 5, 7)),
+    "2M":   dict(d=128, ch=256,  kernels=(3, 4, 5, 7)),
+    "8M":   dict(d=256, ch=512,  kernels=(3, 4, 5, 7)),
+    "16M":  dict(d=448, ch=896,  kernels=(3, 4, 5, 7)),
+    "32M":  dict(d=640, ch=1280, kernels=(3, 4, 5, 7)),
+    "64M":  dict(d=896, ch=1792, kernels=(3, 4, 5, 7)),
 }
 
 
@@ -83,7 +85,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--size", default="2M", choices=list(SIZES.keys()))
     ap.add_argument("--device", default="cpu")
-    ap.add_argument("--epochs", type=int, default=40)
+    ap.add_argument("--epochs", type=int, default=300, help="MAX epochs (early stopping usually stops well before)")
+    ap.add_argument("--patience", type=int, default=20, help="stop after N epochs with no val-HIT@10 improvement")
+    ap.add_argument("--min-epochs", type=int, default=30, help="grace period — never early-stop before this (the model is slow to start; the flat early phase must not eat the patience budget)")
+    ap.add_argument("--val-frac", type=float, default=0.1, help="fraction of train held out for early-stopping")
     ap.add_argument("--batch", type=int, default=64)
     ap.add_argument("--lr", type=float, default=1e-3)   # grad-clipping keeps 1e-3 stable (was diverging without)
     ap.add_argument("--topk", type=int, default=10)
@@ -105,36 +110,72 @@ def main():
     pairs = [p for p in common.read_jsonl(common.path("data_dir") / "train_aug.jsonl") if p["slug"] in slug2idx]
     X = torch.tensor([encode(p["query"]) for p in pairs], dtype=torch.long)
     Y = torch.tensor([slug2idx[p["slug"]] for p in pairs], dtype=torch.long)
-    print(f"{len(pairs)} pairs, {len(slugs)} classes, size={args.size}", flush=True)
+
+    # train / validation split — validation is ONLY for early stopping (deciding when this size has
+    # reached its best); the honest number comes from the separate clean held-out (the test set).
+    # Seeded so every size uses the identical split (so the scaling curve compares size, not luck).
+    perm0 = torch.randperm(len(pairs), generator=torch.Generator().manual_seed(42))
+    n_val = max(args.batch, int(args.val_frac * len(pairs)))
+    val_i, tr_i = perm0[:n_val], perm0[n_val:]
+    Xtr, Ytr, Xval, Yval = X[tr_i], Y[tr_i], X[val_i], Y[val_i]
+    print(f"{len(tr_i)} train / {len(val_i)} val, {len(slugs)} classes, size={args.size}", flush=True)
 
     model = build_model(args.size, len(slugs)).to(dev)
     n_params = sum(p.numel() for p in model.parameters())
     print(f"params: {n_params/1e6:.1f}M", flush=True)
 
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
-    steps = math.ceil(len(pairs) / args.batch) * args.epochs
+    steps = math.ceil(len(tr_i) / args.batch) * args.epochs
     warm = int(0.05 * steps)
     sched = torch.optim.lr_scheduler.LambdaLR(
         opt, lambda s: min(1.0, s / max(1, warm)) * max(0.0, (steps - s) / max(1, steps - warm)))
     lossf = nn.CrossEntropyLoss()
 
+    def val_hit10():
+        # early-stop on the RANKING metric we actually care about (val HIT@10), NOT cross-entropy:
+        # CE rises as the model gets overconfident even while ranking keeps improving.
+        model.eval()
+        hit = n = 0
+        with torch.no_grad():
+            for i in range(0, len(val_i), args.batch):
+                xb, yb = Xval[i:i + args.batch].to(dev), Yval[i:i + args.batch]
+                top = model(xb).topk(10, dim=1).indices.to("cpu")     # [B,10]
+                hit += (top == yb.unsqueeze(1)).any(dim=1).sum().item(); n += len(yb)
+        model.train()
+        return hit / max(1, n)
+
     t0 = time.time()
-    model.train()
-    gen = torch.Generator().manual_seed(42)
+    gen = torch.Generator().manual_seed(1)
+    best_val, best_state, best_ep, since = -1.0, None, 0, 0
     for ep in range(args.epochs):
-        perm = torch.randperm(len(pairs), generator=gen)
-        tot = 0.0
-        for i in range(0, len(pairs), args.batch):
+        model.train()
+        perm = torch.randperm(len(tr_i), generator=gen)
+        for i in range(0, len(tr_i), args.batch):
             idx = perm[i:i + args.batch]
-            xb, yb = X[idx].to(dev), Y[idx].to(dev)
-            logits = model(xb)
-            loss = lossf(logits, yb)
+            xb, yb = Xtr[idx].to(dev), Ytr[idx].to(dev)
+            loss = lossf(model(xb), yb)
             opt.zero_grad(); loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)   # stability (stops divergence)
             opt.step(); sched.step()
-            tot += loss.item()
+        vh = val_hit10()
+        improved = vh > best_val + 1e-4
+        if improved:                                              # always track the best (maximize)
+            best_val, best_ep = vh, ep + 1
+            best_state = {k: v.detach().to("cpu").clone() for k, v in model.state_dict().items()}
+        if (ep + 1) <= args.min_epochs:                           # grace: no stopping, no patience accrual
+            since = 0
+        elif improved:
+            since = 0
+        else:
+            since += 1
         if (ep + 1) % 5 == 0 or ep == 0:
-            print(f"  epoch {ep+1}/{args.epochs} loss={tot/math.ceil(len(pairs)/args.batch):.3f} ({time.time()-t0:.0f}s)", flush=True)
+            print(f"  epoch {ep+1} val_hit@10={vh:.3f} (best {best_val:.3f}@{best_ep}, patience {since}/{args.patience}, {time.time()-t0:.0f}s)", flush=True)
+        if since >= args.patience:
+            print(f"  EARLY STOP @ epoch {ep+1} — best val_hit@10 {best_val:.3f} @ epoch {best_ep}", flush=True)
+            break
+    if best_state is not None:                                    # restore the best (not the last) weights
+        model.load_state_dict({k: v.to(dev) for k, v in best_state.items()})
+    print(f"restored best: epoch {best_ep}, val_hit@10 {best_val:.3f} ({time.time()-t0:.0f}s)", flush=True)
 
     # --- inference on held-out (single) + multigold (multi) ---
     model.eval()

@@ -389,3 +389,51 @@ or plateau at 3B (the pending run — H2); and (2) it must be **kept fresh** as 
 the consolidation problem — periodically re-fold new links into the weights (LoRA-merge, not full
 retrain). The multi-answer gap and the still-unmet absolute bar say the embedding baseline is not going
 anywhere; the router is a targeted specialist, and the experiment shows it becomes a *good* one with size.
+
+## 12. Feasibility on consumer hardware
+
+The most practically deployable arm turned out to be the one we almost didn't try: a **tiny
+from-scratch character-level CNN** (Arm D — vocabulary ~42, ~1–19M parameters) that maps a query's
+characters straight to a note index. With **no pretraining** it already **beats the embedding baseline
+on associative two-hop recall** and scales with size. Because it is small, character-level, and
+structurally simple, it opens a deployment story the larger router cannot match: **you can add a note
+to your memory on a laptop, in real time, on CPU alone.**
+
+**Why adding a note is cheap.** The char-CNN factors into two parts:
+
+- an **encoder** (the convolutions) that turns a query into a fixed feature vector, and
+- a **head** (one linear layer) that scores each of the *N* notes from that vector.
+
+Each note is exactly **one row** of the head's weight matrix (length = channels × #kernels ≈ 1–5k).
+Adding a note = **appending one row**: you *freeze the encoder* (trained once, on the desktop) and learn
+only that new row. It is a partial update — a single slice of one matrix changes, everything else stays
+frozen. Three ways to fit the row, cheapest first:
+
+1. **Prototype** — encode a few example queries for the note (or just its title/summary), average the
+   feature vectors; *that* is the row. No training, one forward pass, instant.
+2. **Closed-form ridge / least-squares** on the frozen features — deterministic, no learning rate, no
+   loop; a small matrix solve in milliseconds.
+3. **A few SGD steps** on that row only — slightly more accurate, seconds.
+
+All three run on a **CPU-only laptop** (e.g. a Dell Pro 16 Plus) in a fraction of a second — encoding
+3–5 examples and fitting ~1–5k weights needs no NPU or iGPU. A note can be added *while typing*, on
+battery, without the machine warming up. The encoder is a few MB; the whole index is the head matrix.
+
+**Honest caveats.**
+
+- **Domain drift.** A hot-added note is well-represented only if it lies in a domain the frozen encoder
+  already understands (franglais vocabulary/patterns it saw in training). A note from an entirely new
+  domain gets poor frozen features → weaker retrieval, and the drift accumulates as the vault evolves.
+- **Associative links do not bake in for free.** The char-CNN's associative strength comes from training
+  the *encoder* on the link graph — that skill lives in the encoder, not the head. So a hot-added note is
+  immediately findable by **direct / symptom-style** queries, but its **two-hop associative** reachability
+  stays weak until a real **consolidation**: a periodic full retrain on the desktop that re-folds the
+  whole graph into the encoder.
+
+This is exactly the **fast / slow** split the memory-in-weights literature describes (§8): **fast weights
+= a head-row add on the laptop** (instant, findable now), **slow consolidation = a periodic retrain on
+the desktop** (bakes the associations). The mechanism has established names — **class-incremental
+learning**, **linear probing**, and **prototypical networks** — so this is a known, sound design.
+
+*(This is a feasibility argument from the architecture, not an evaluated result: hot-add retrieval quality
+and drift are not measured here. It is the clearest next experiment for the char-CNN arm.)*
