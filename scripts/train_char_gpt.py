@@ -32,7 +32,7 @@ ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789- "   # slug chars (a-z0-9-) + s
 STOI = {c: i for i, c in enumerate(SPECIALS + list(ALPHABET))}
 PAD, BOS, SEP, EOS = 0, 1, 2, 3
 VOCAB = len(STOI)
-BLOCK = 224   # max sequence (query ~<=120 chars + sep + slug ~<=40 + specials)
+BLOCK = 256   # max sequence; query is capped so that BOS + query + SEP + longest-slug + EOS <= BLOCK
 
 SIZES = {
     "2M":  dict(d=256, layers=3, heads=4, ff=1024),
@@ -92,18 +92,20 @@ def build_model(size, device):
 
         def forward(self, ids):
             L = ids.size(1)
-            causal = torch.triu(torch.full((L, L), float("-inf"), device=ids.device), diagonal=1)
+            # bool causal mask (True = disallowed) — dtype-agnostic; a float -inf mask defaults to
+            # float64 and DirectML rejects the dtype mismatch vs the float32 query (CPU auto-casts).
+            causal = torch.triu(torch.ones(L, L, dtype=torch.bool, device=ids.device), diagonal=1)
             h = self.tok(ids) + self.pos[:, :L]
-            h = self.blocks(h, mask=causal)      # explicit causal mask
+            h = self.blocks(h, mask=causal)
             return self.head(self.ln(h))
 
     return TinyGPT().to(device)
 
 
 # --- exact slug ranking (char-level likelihood, batched) ------------------------------------
-def rank_slugs(model, device, query, slug_seqs, slugs, k=10, batch=256):
+def rank_slugs(model, device, query, slug_seqs, slugs, qcap, k=10, batch=256):
     import torch
-    qi = [BOS] + q_ids(query)[: BLOCK - 45] + [SEP]
+    qi = [BOS] + q_ids(query)[:qcap] + [SEP]
     P = len(qi)
     scores = {}
     for i in range(0, len(slugs), batch):
@@ -150,6 +152,9 @@ def main():
 
     slugs = (common.path("data_dir") / "slugs.txt").read_text(encoding="utf-8").split()
     slug_seqs = {s: slug_ids(s) + [EOS] for s in slugs}
+    # cap query length: room for the longest slug, but also <=144 (held-out p95 is ~119 chars) to
+    # keep the O(L^2) attention cheap on DirectML — most queries are well under this.
+    qcap = min(BLOCK - max(len(v) for v in slug_seqs.values()) - 2, 144)
     model = build_model(args.size, dev)
     n_params = sum(p.numel() for p in model.parameters())
     tag = f"{args.size}{'_pre' if args.pretrain else ''}"
@@ -200,7 +205,7 @@ def main():
     pairs = [p for p in common.read_jsonl(common.path("data_dir") / "train_aug.jsonl") if p["slug"] in slug_seqs]
     ft = []
     for p in pairs:
-        qi = [BOS] + q_ids(p["query"])[: BLOCK - 45] + [SEP]
+        qi = [BOS] + q_ids(p["query"])[:qcap] + [SEP]
         seq = qi + slug_seqs[p["slug"]]
         lab = [-100] * len(qi) + slug_seqs[p["slug"]]
         ft.append((seq, lab))
@@ -216,7 +221,7 @@ def main():
         items += [("multi", p) for p in common.read_jsonl(mg)]
     recs = []
     for kind, p in items:
-        ranked = rank_slugs(model, dev, p["query"], slug_seqs, slugs, k=args.topk)
+        ranked = rank_slugs(model, dev, p["query"], slug_seqs, slugs, qcap, k=args.topk)
         if kind == "single":
             gold = p["gold"] if "gold" in p else [p["slug"]]
             recs.append({"query": p["query"], "kind": p["kind"], "gold": gold,
