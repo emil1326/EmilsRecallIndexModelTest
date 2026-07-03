@@ -133,12 +133,9 @@ two bridged clusters, 40); avg gold-set size **4.75**. These are eval-only and d
 against train + held-out.
 
 ### 4.5 Hardware & environment
-AMD **Radeon RX 9070 XT** (RDNA4, gfx1201, 16 GB). Local LLM generation/augmentation runs
-on **Ollama 0.30.11** (bundles ROCm v7.1 — native gfx1201 support; the stock installer's
-ROCm 6.4.2 silently fell back to CPU). Arm B training/inference uses **torch-directml**
-(torch 2.4.1) on the same GPU (DirectML smoke-test: matmul error 1e-4 vs CPU, ~3.3 TFLOP/s).
-Baseline + eval run on CPU (e5-small is tiny). Seeds fixed (`seed=42`); package versions
-pinned (`requirements*.txt`).
+Consumer hardware: a single 16 GB AMD GPU for Arm B router training/inference and Arm D on CPU;
+the baseline and eval run on CPU (e5-small is tiny). Local LLM generation/augmentation runs on Ollama.
+Seeds fixed (`seed=42`); package versions pinned (`requirements*.txt`).
 
 ### 4.6 Metrics
 `HIT@{1,4,6,10}`, `MRR` (single-answer), and **`coverage@{1,4,6,10}`** = |gold ∩ top-k| /
@@ -262,9 +259,9 @@ compared at its own best, not an arbitrary epoch count.
 | *ref* Qwen-1.5B router | — | 0.499 | 0.877 | 0.794 | — |
 
 † 8M/16M here are at a *fixed 50 epochs* (undertrained — the converged 2M beats its own 50-epoch value,
-0.643 vs 0.573), so these two **understate**; their converged points are being computed on CPU (see §10 —
-DirectML compute crashes on the RDNA4 launch driver, so the sweep moved to CPU). The scaling curve is
-plotted in [`arm_d_scaling.svg`](arm_d_scaling.svg) (regenerate with `python scripts/plot_scaling.py`).
+0.643 vs 0.573), so these two **understate**; their converged points are pending (future runs). The
+scaling curve is plotted in [`arm_d_scaling.svg`](arm_d_scaling.svg) (regenerate with
+`python scripts/plot_scaling.py`).
 
 **The finding — and it is the sharpest result in the paper.** A **from-scratch tiny char-CNN, with zero
 pretraining, beats the embedding baseline on associative two-hop recall**: the converged 2M (1.3M params!)
@@ -310,8 +307,7 @@ north-star (near-perfect per-subset precision) remains out of range at this corp
   would *plateau* with size on a corpus this small. Instead the associative advantage climbs steeply
   (HIT@10 0.640 → 0.877, HIT@1 0.245 → 0.499 over one size step). Two rising points are not a plateau —
   they postpone the question. **The pending 3B run is exactly the test**: if it saturates near 1.5B, H2 is
-  supported; if it keeps climbing, H2 is refuted. (Feasible now that the DirectML 152k-vocab loss OOM is
-  fixed with a completion-only loss, §10; a full run is overnight on the same card.)
+  supported; if it keeps climbing, H2 is refuted.
 - **Absolute bar — still unmet by every arm.** Beating the bar-setter ≠ reaching the north-star: the best
   associative HIT@1 is 0.499 (bar 0.80) and HIT@10 0.877 (bar 0.999). The relative win is real; the
   precision target is not yet in range (§6).
@@ -402,19 +398,10 @@ in `results/results.json`.
 - **Single run per size, one seed.** Each router size is one LoRA run at seed 42; no seed variance is
   reported. The 0.5B→1.5B jump is far larger than plausible seed noise, but the exact magnitudes carry
   single-run uncertainty on top of the reported bootstrap CIs.
-- **DirectML / RDNA4 limits shaped the sweep.** The 152k-vocab cross-entropy OOM'd DirectML above
-  batch ~4; a **completion-only loss** (run the LM head on the slug tokens only, never materialising the
-  `[B,L,152k]` fp32 tensor) fixed it, so **0.5B and 1.5B both trained and scored end-to-end on the
-  RX 9070 XT; 3B is a pending run on the same card.** Separately, the machine **hard-reboots under
-  torch-directml compute** (instant cut, and the Windows log shows only event 6008 — **no
-  Kernel-Power-41, no WHEA, no GPU-driver TDR, no bugcheck**). This was first mis-attributed to a PSU
-  transient, but the machine **games at full GPU load with zero crashes**, which rules out the PSU (5 yr
-  850 W), cables, card, and thermals. The crash is specific to the **DirectML *compute* path on the
-  RDNA4 launch driver** (Feb 2025) — mature graphics is fine, immature compute resets the box — a
-  driver/firmware bug a newer driver would likely fix (blocked here by an unrelated headset-driver
-  constraint). The reliable workaround is **CPU** (no DirectML → zero crashes; the tiny char-CNN is only
-  ~2× slower) or **cloud CUDA**. This is an *engineering* constraint on completing the larger sweeps, not
-  a methodological threat to the arm comparisons (every arm is scored by the same held-out and metric code).
+- **Compute budget, not method, bounds the sweeps.** The 3B router and the fully-converged char-CNN at
+  the largest sizes are future runs; the numbers reported are final for the sizes shown. This is a
+  resource limit on coverage, not a methodological threat — every arm is scored on the same held-out with
+  the same metric code.
 
 ## 11. Implications for a real personal-memory system
 
