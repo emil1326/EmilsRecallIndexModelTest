@@ -53,7 +53,7 @@ Do **not** use any real personal data. Generate a **synthetic personal-memory co
 - ~**680 notes**, each: a short `title` (~6 words), a one-sentence `summary` (~24 words), a longer `body`, and a `[[links]]` list.
 - **Franglais**: French prose mixed with English technical terms in the same note (this is deliberate — it stresses multilingual paraphrase).
 - A **dense directed link graph**: ~**3.7 links/note** on average, with a few "hub" notes (out-degree up to ~8). **This graph is the associative signal — the #1 thing the experiment probes.** Make links *semantically meaningful* (a note links to genuinely related notes), not random — otherwise the associative test is meaningless.
-- **Multi-answer gold sets (build these deliberately).** Real queries often have a *set* of correct slugs, sometimes across topics. Construct a **multi-gold held-out set** — `query → [slug, slug, …]` — from the graph: e.g. a **hub/cluster query** that should return all its members, a note + its strongly-linked neighbours, or a question that legitimately spans two topics. `build-corpus.mjs` only emits single `(query → slug)` pairs, so you must build this multi-gold set yourself. It powers **coverage@k** and the H1 multi-answer test — without it, the headline question goes unmeasured.
+- **Multi-answer gold sets (build these deliberately).** Real queries often have a *set* of correct slugs, sometimes across topics. Construct a **multi-gold held-out set** — `query → [slug, slug, …]` — from the graph: e.g. a **hub/cluster query** that should return all its members, a note + its strongly-linked neighbours, or a question that legitimately spans two topics. `scripts/build_corpus.mjs` only emits single `(query → slug)` pairs, so you must build this multi-gold set yourself. It powers **coverage@k** and the H1 multi-answer test — without it, the headline question goes unmeasured.
 - High topic diversity over few notes (technical, methodological, reflective).
 
 Generate it with a **local LLM** (so it's varied, not templated) and a fixed **seed** for reproducibility. Note format (markdown, flat frontmatter):
@@ -74,7 +74,7 @@ links:
 
 ## Experimental arms (compare AND compose — non-exclusive)
 
-Three arms. They are **not** mutually exclusive — C composes in front of A or B.
+Four arms. A and B are the retrievers; C composes in front of A or B; D is a from-scratch **control** for B (it does not compose).
 
 - **Arm A — baseline:** embedding retrieval (e5-small + BM25). The bar to beat.
 - **Arm B — generative router (DSI):** the model *is* the index, `query → slug` (the main hypothesis, H1/H2).
@@ -82,17 +82,18 @@ Three arms. They are **not** mutually exclusive — C composes in front of A or 
   - **Non-exclusive & composable:** evaluate C × {A, B}. Report both.
   - **Established technique** (RAG-Fusion / multi-query retrieval / sub-question decomposition) — so it is a *known lever*, not a novelty claim; cite it. The contribution is **measuring** it on personal-memory multi-answer against the bar.
   - **Failure modes to measure (don't hide them):** (1) *decomposition-recall ceiling* — a sub-topic the splitter misses is an unrecoverable miss, so report the splitter's own recall of the gold set's topics; (2) *cardinality* — how does it decide K / when to stop; (3) *latency* — K retrievals + one generation per query.
+- **Arm D — from-scratch character-level CNN (control):** a tiny char-level CNN (~1–19M params, **no pretraining**) trained on the same `query → slug` pairs as a **classifier** over the slug vocabulary. It does **not** compose like C — it is a *control* that isolates whether Arm B's associative win comes from the **routing formulation** (learning the link graph) or from the base model's **pretrained semantics**. A from-scratch net has no pretraining, so its associative score answers that. Cheap (CPU, minutes); invalid-slug rate 0 by construction (the classes *are* the slugs).
 
 ## 5. Pipeline — exact steps
 
 1. **Generate the synthetic vault** → a directory of `<slug>.md` files (per §4). Commit the generator + a fixed seed so it's reproducible. The synthetic corpus *can* be committed (it's fake).
-2. **Build (query → slug) pairs.** Reuse the provided **`build-corpus.mjs`** (`node build-corpus.mjs --vault <synthetic-dir>`). It emits `train.jsonl`, `heldout.jsonl`, `slugs.txt`. It builds three pair kinds:
+2. **Build (query → slug) pairs.** Reuse the provided **`scripts/build_corpus.mjs`** (`node scripts/build_corpus.mjs --vault <synthetic-dir>`). It emits `train.jsonl`, `heldout.jsonl`, `slugs.txt`. It builds three pair kinds:
    - `title` → slug (anchors every slug; always in train),
    - `summary` → slug (different phrasing),
    - `assoc` → for A linking [[B]], `A.summary → B` (**the associative signal**).
    It holds out a deterministic 15% of `summary`/`assoc` pairs (split by hash, **no vocab leak** — every held-out slug is anchored in train). Read its code; keep its guarantees.
 3. **Augment (the generalization lever).** The deterministic corpus is small (~3.4k pairs). For each **training** note, generate **K paraphrase queries** (vary vocabulary toward the *symptom*/question side, not just the summary words) with the local LLM → add to train. **Never augment held-out queries**, and never let an augmented query duplicate a held-out one. K is a knob (try ~5–10).
-4. **Train** — LoRA (fp16, PEFT) on a base model. **Sweep base size**: e.g. Qwen3-class **0.5B, 1.5B, 3B** (or nearest available). Target: emit the slug string given the query. Log the size sweep.
+4. **Train** — LoRA (fp16, PEFT) on a base model. **Sweep base size**: **Qwen2.5** at **0.5B, 1.5B, 3B**. Target: emit the slug string given the query. Log the size sweep.
 5. **Infer** — load base+adapter, **constrained decoding over the `slugs.txt` trie** so the model can only emit *valid* slugs (no hallucinated ids). Produce ranked top-k slugs per held-out query → `preds.jsonl`.
 6. **Baseline** — implement **embedding retrieval** on the *same* synthetic corpus: `intfloat/multilingual-e5-small` (matches a real franglais setup) for dense cosine, optionally fused with BM25. Make it **genuinely strong** (correct prefixes, tuned weight) — not a strawman. Score it on the *same* held-out set.
 7. **Evaluate** — `HIT@{1,4,6,10}` (k=6 ≈ live per-turn injection), `MRR`, and — **first-class** — **coverage@{1,4,6,10}** on the multi-gold set (fraction of the gold *set* retrieved in top-k; this is THE multi-answer metric). Report **per pair-kind** (title / summary / **assoc**), break out the **novel-phrasing subset** (`summary`/`assoc` held-out = real generalization), and report **single-answer vs multi-answer separately** (the win, if any, is expected on multi-answer + assoc — cf. *Reference*). Compare model (each size) vs baseline on identical inputs.
@@ -125,15 +126,15 @@ The `PAPER.md` must include a real related-work section and **cite**. If feasibl
 ## 7. Deliverable
 
 A **GitHub repository** containing:
-- the synthetic-corpus generator (+ seed), `build-corpus.mjs`, train/infer/eval scripts, configs;
-- `results.json` — all metrics: **arm (A / B / C×A / C×B) × model size × metric (HIT/coverage@{1,4,6,10}, MRR) × pair-kind (title/summary/assoc) × subset (single / multi / novel-phrasing)**. **Metrics only**; the corpus is synthetic so it's shareable too.
-- **`PAPER.md`** (a few pages): hypothesis, method, **all three arms**, setup, results table, **distance to the bar (0.80 @1 / 0.999 @10) per subset**, **verdict (H1/H2 proven or disproven; does decomposition lift multi-answer coverage?)**, where size plateaus, threats to validity, and what it implies for a real personal-memory system.
+- the synthetic-corpus generator (+ seed), `scripts/build_corpus.mjs`, train/infer/eval scripts, configs;
+- `results.json` — all metrics: **arm (A / B / C×A / C×B / D) × model size × metric (HIT/coverage@{1,4,6,10}, MRR) × pair-kind (title/summary/assoc) × subset (single / multi / novel-phrasing)**. **Metrics only**; the corpus is synthetic so it's shareable too.
+- **`PAPER.md`** (a few pages): hypothesis, method, **all four arms**, setup, results table, **distance to the bar (0.80 @1 / 0.999 @10) per subset**, **verdict (H1/H2 proven or disproven; does decomposition lift multi-answer coverage?)**, where size plateaus, threats to validity, and what it implies for a real personal-memory system.
 
 Keep the repo public-shareable (no real data exists — it's all synthetic). When done, the repo URL + `PAPER.md` are the result to hand back.
 
 ## 8. Provided files
 
-- `build-corpus.mjs` — the (query→slug) pair builder. Reuse as-is; read it to honor the held-out/no-leak guarantees.
+- `scripts/build_corpus.mjs` — the (query→slug) pair builder. Reuse as-is; read it to honor the held-out/no-leak guarantees.
 - `vault-stats.json` — anonymous target stats for the synthetic corpus.
 - `README.md` — short orientation.
 
@@ -151,9 +152,9 @@ The comparison is only meaningful if "B beats A" can reflect *real retrieval ski
 
 2. **Associative queries are genuine, independent second hops.** An assoc query must be a real second-hop information need **phrased independently of A's text** (LLM-generated: "a question for which B is the answer, without quoting A"), not `A.summary → B`. Building it from A's own text would (a) make the source note A rank-1 for the baseline, structurally suppressing gold B, and (b) let a router *trained* on `(A.summary → B)` win by memorizing the pair. At scoring time the **source note A is excluded from candidates**, so the metric measures *reaching B*, not "ranking B above its own source."
 
-3. **General rule: the held-out contains ZERO note-verbatim text.** Train on anchors (verbatim title/summary) + paraphrases; **evaluate only on** held-out paraphrases, genuine second-hop questions, and multi-answer cluster queries the model never saw as text. `build-corpus.mjs` emits verbatim pairs — those are TRAIN anchors; the held-out is **built separately** by the paraphrase/decomposition generators, not by splitting verbatim pairs.
+3. **General rule: the held-out contains ZERO note-verbatim text.** Train on anchors (verbatim title/summary) + paraphrases; **evaluate only on** held-out paraphrases, genuine second-hop questions, and multi-answer cluster queries the model never saw as text. `scripts/build_corpus.mjs` emits verbatim pairs — those are TRAIN anchors; the held-out is **built separately** by the paraphrase/decomposition generators, not by splitting verbatim pairs.
 
-4. **Difficulty is calibrated to a real reference.** Target: the embedding baseline should land near a real personal-memory system (single HIT@1 ≈ 0.76, multi coverage@10 ≈ 0.3–0.5) so the synthetic corpus reproduces the real *hardness* — especially the symptom↔cause vocab gap. Where the baseline runs easy (lexically tight clusters), that is noted as a calibration threat rather than hidden.
+4. **Difficulty is calibrated to a real reference.** Target: the embedding baseline should land near a real personal-memory system (single HIT@1 ≈ 0.76, multi coverage@10 ≈ 0.26–0.48) so the synthetic corpus reproduces the real *hardness* — especially the symptom↔cause vocab gap. Where the baseline runs easy (lexically tight clusters), that is noted as a calibration threat rather than hidden.
 
 The win condition (HIT@1 > 0.80, coverage@10 > 0.999) only *means* something measured on a clean, paraphrase-based held-out with the source note excluded for associative scoring.
 
@@ -168,7 +169,7 @@ The win condition (HIT@1 > 0.80, coverage@10 > 0.999) only *means* something mea
 
 ### Training (Arm B)
 - Plain **supervised fine-tuning** (next-token cross-entropy): given a `query`, the target sequence is the gold `slug` string. **No reinforcement learning, no reward model** — see `[[judge-as-eval-not-reward]]`: RL on this would Goodhart. Just `(query → slug)` pairs through a causal/seq2seq LM with **LoRA**.
-- Training data = the `(query → slug)` pairs from `build-corpus.mjs` (title→slug, summary→slug, assoc) **plus** the paraphrase augmentation. See §3 for what these look like.
+- Training data = the `(query → slug)` pairs from `scripts/build_corpus.mjs` (title→slug, summary→slug, assoc) **plus** the paraphrase augmentation. See §3 for what these look like.
 
 ### Inference — constrained decoding (critical, easy to get wrong)
 - A free LM would hallucinate slugs that don't exist. So decode under a **prefix trie built from the real slug list** (`slugs.txt`): at each step only tokens that continue a valid slug are allowed. The model can therefore *only* emit real ids. (This is the SEAL/FM-index technique — §2.)
@@ -181,10 +182,11 @@ The win condition (HIT@1 > 0.80, coverage@10 > 0.999) only *means* something mea
   - `MRR`: 1/rank of the first correct slug.
 - The **baseline (Arm A)** is scored the exact same way on the exact same held-out: embedding retrieval ranks slugs by `cosine(query, note)`; take its top-k.
 
-### The three arms (recap, precisely)
+### The four arms (recap, precisely)
 - **A — embedding baseline:** `multilingual-e5-small` (+ optional BM25) → cosine → top-k slugs. No training. The bar to beat.
 - **B — generative router (DSI):** the fine-tuned LM above. The main hypothesis.
 - **C — query decomposition ("separation model"):** a small model splits a multi-answer query into K single-target sub-queries; each sub-query goes through A *or* B; union the results → coverage. Composes with A or B (evaluate C×A and C×B). Turns the weak multi-answer regime into K instances of the strong single-answer regime.
+- **D — from-scratch character-level CNN (control):** a tiny char-level CNN (no pretraining) trained on the same `query → slug` pairs; a standalone control (not composed) that isolates whether Arm B's associative win is the *routing formulation* or *pretrained semantics*.
 
 ### What this is NOT (the confusions to avoid)
 - **Not RAG with an LLM reader.** The LM does not read documents and write an answer. It emits *ids*. No generation of note content, ever.
@@ -229,7 +231,7 @@ The win condition (HIT@1 > 0.80, coverage@10 > 0.999) only *means* something mea
 
 ## 3. Example memories — match THIS distribution
 
-The synthetic corpus must look like the real one. Real-vault texture (anonymous): **franglais** (French prose, English technical terms inline), `title` ~6–8 words, `summary` ~24 words often with `;`-separated clauses, a dense `[[links]]` graph (~3.7/note, hubs up to ~20+), `type` ∈ {lesson, reference, feedback, identity, project, user}. Crucially, the `title`/`summary` are written in **cause vocabulary**, while a real query comes in **symptom vocabulary** — that gap is the hard case. Below are *fabricated but faithful* examples (format + texture). Generate hundreds in this style.
+The synthetic corpus must look like the real one. Real-vault texture (anonymous): **franglais** (French prose, English technical terms inline), `title` ~6–8 words, `summary` ~24 words often with `;`-separated clauses, a dense `[[links]]` graph (~3.7/note, hubs up to ~8), `type` ∈ {lesson, reference, identity, feedback, user, journal}. Crucially, the `title`/`summary` are written in **cause vocabulary**, while a real query comes in **symptom vocabulary** — that gap is the hard case. Below are *fabricated but faithful* examples (format + texture). Generate hundreds in this style.
 
 ### Example notes (a small linked cluster)
 
@@ -293,5 +295,5 @@ Hub des pieges de build. THESE : la plupart sont des cheap-fix une fois la cause
 - Write notes in **franglais** with real-looking English technical terms (Kotlin/React/SQL/git/ML), not generic filler.
 - Make `summary` ≠ `title` in wording (so summary-side queries are a real paraphrase test).
 - Build a **meaningful** link graph (related notes link; hubs gather a topic's members) — random links destroy the associative test.
-- Include `feedback`/`identity`/`project` notes (about *how someone works* / *why*), not only technical lessons — the real vault is ~half non-technical, and those have softer, more associative queries.
+- Include `feedback`/`identity`/`journal` notes (about *how someone works* / *why*), not only technical lessons — the real vault is ~half non-technical, and those have softer, more associative queries.
 - For each note, synthesize **K paraphrase queries** spanning the four kinds above, weighted toward **symptom-side and associative** (the hard cases). Hold some out (never trained/augmented) for eval.

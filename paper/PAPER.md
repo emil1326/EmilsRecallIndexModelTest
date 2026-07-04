@@ -2,10 +2,10 @@
 
 *An honest, reproducible head-to-head. A negative result is a valid result; the numbers decide.*
 
-> Status: Arm A (baseline), Arm B generative router at **0.5B, 1.5B and 3B**, and Arm C (C×A) are run and
-> scored on the same clean held-out. The 3B point completes the scaling curve: the sharp 0.5B→1.5B
-> associative climb **flattens** (no significant gain 1.5B→3B), while *symptom* recall keeps rising with
-> size — a clean dissociation (§5.2/§7). All numbers below are final.
+> Status: Arm A (baseline), Arm B generative router at **0.5B, 1.5B and 3B**, Arm C (C×A), and Arm D
+> (from-scratch char-CNN) are run and scored on the same clean held-out. The 3B point completes the scaling
+> curve: the sharp 0.5B→1.5B associative climb **flattens** (no significant gain 1.5B→3B), while *symptom*
+> recall keeps rising with size — a clean dissociation (§5.2/§7). All numbers below are final.
 
 ## Abstract
 
@@ -352,8 +352,8 @@ arm clears the bar: associative HIT@1 reaches only 0.515.
   has more headroom — is weak here: it has ~1.7× the room but ~5.5× the 3B gain, and HIT@1 removes the
   ceiling entirely.)
 - **Absolute bar — still unmet by every arm.** Beating the bar-setter ≠ reaching the north-star: the best
-  associative HIT@1 is 0.499 (bar 0.80) and HIT@10 0.877 (bar 0.999). The relative win is real; the
-  precision target is not yet in range (§6).
+  associative HIT@1 is 0.515 (bar 0.80) and HIT@10 0.893 (bar 0.999), both at 3B. The relative win is real;
+  the precision target is not yet in range (§6).
 - **Arm C — decomposition does NOT lift coverage.** C×A coverage@10 (0.580) is *below* the holistic
   baseline (0.677) despite a 0.977 decomposer topic-recall: on a strong multilingual retriever, splitting
   a multi-topic query and round-robin-unioning the sub-results adds noise rather than coverage.
@@ -444,9 +444,9 @@ in `results/results.json`.
 - **Compute budget, not method, bounds the sweeps.** The router sweep is complete through 3B; the
   fully-converged char-CNN at the largest sizes (8M+) remains a future run, and the whole sweep is one
   seed per size (above). A 7B+ router would firm up the associative-plateau claim (the 3B−1.5B CI still
-  admits a small real effect), but the hardware is crash-prone and the narrow claim — *no significant gain
-  past 1.5B, versus a large one before it* — does not require it. This is a resource limit on coverage, not
-  a methodological threat — every arm is scored on the same held-out with the same metric code.
+  admits a small real effect), but the narrow claim — *no significant gain past 1.5B, versus a large one
+  before it* — does not require it. This is a resource limit on coverage, not a methodological threat —
+  every arm is scored on the same held-out with the same metric code.
 
 ## 11. Implications for a real personal-memory system
 

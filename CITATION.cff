@@ -11,9 +11,12 @@ abstract: >-
   A reproducible experiment testing whether a small LLM fine-tuned as a generative retriever
   (Differentiable Search Index; query -> note slug) beats a strong embedding-retrieval baseline
   (multilingual-e5-small + BM25) on a small, densely-linked, franglais personal-memory corpus,
-  with emphasis on associative (two-hop) and multi-answer recall. Includes a hardened evaluation
-  protocol (LLM-generated symptom-side and independent second-hop held-out queries, source-note
-  exclusion, zero train/test leakage) and paired-bootstrap significance tests across retrieval arms.
+  with emphasis on associative (two-hop) and multi-answer recall. The router is swept at 0.5B-3B
+  (testing whether recall plateaus with size), composed with query decomposition, and contrasted with a
+  from-scratch character-level CNN control that isolates whether the associative advantage is the routing
+  formulation or pretrained semantics. Includes a hardened evaluation protocol (LLM-generated symptom-side
+  and independent second-hop held-out queries, source-note exclusion, zero train/test leakage) and
+  paired-bootstrap significance tests across all four arms.
 keywords:
   - generative retrieval
   - differentiable search index
@@ -24,5 +27,5 @@ keywords:
   - LoRA
   - franglais
 license: CC-BY-NC-4.0
-date-released: 2026-07-01
-version: "1.1-router-0.5B-1.5B"
+date-released: 2026-07-04
+version: "1.2-routers-0.5B-1.5B-3B+charcnn"
