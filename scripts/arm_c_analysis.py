@@ -81,6 +81,22 @@ def main():
     for label, cov in rows:
         print(f"{label:<38}" + "".join(f"{cov[k]:<8.3f}" for k in KS))
 
+    # 2b. SPLIT by whether the query is genuinely cross-topic — decomposition should only help when the
+    # gold spans >1 cluster; splitting a single-topic cluster query is a mis-application (the fair test).
+    man = json.loads((common.path("corpus_dir").parent / "manifest.json").read_text(encoding="utf-8"))
+    slug_cluster = {s: n["cluster"] for s, n in man["notes"].items()}
+    nclust = lambda g: len({slug_cluster.get(s) for s in g})
+    for cross, name in [(False, "MONO-cluster (should NOT decompose)"), (True, "CROSS-cluster (decomp should help)")]:
+        qs = [q for q, r in base.items() if (nclust(r["gold"]) >= 2) == cross]
+        print(f"\n[{name}] n={len(qs)}")
+        for label, dd in [("A holistic", base), ("C×A", cxA), ("C×B", cxB),
+                          ("baseline⊕C×B", load_ranked(DATA / "preds_comp_base_cxB.jsonl"))]:
+            if dd is None:
+                continue
+            sub = [dd[q] for q in qs if q in dd]
+            if sub:
+                print(f"    {label:<14} " + "  ".join(f"cov@{k}={mean(cov_at_k(p['gold'], p['ranked'], k) for p in sub):.3f}" for k in KS))
+
     # 3. cardinality ceiling (retriever-independent)
     dec = list(common.read_jsonl(DATA / "decomposed.jsonl"))
     gsz = [len(d["gold"]) for d in dec]

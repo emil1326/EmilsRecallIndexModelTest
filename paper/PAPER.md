@@ -280,9 +280,24 @@ the baseline): cov@10 **+0.023** (CI [−0.007, +0.054]), cov@6 **−0.020** (CI
 **−0.019** (CI [−0.052, +0.013]) — **none significant**, and the small @10 gain is *traded for* shallow-k
 loss, so the fusion merely reshuffles depth without a real net gain.
 
+**Is it just the wrong queries?** A fair objection: decomposing a *single-topic* cluster query (all gold in
+one cluster) is a mis-application — you want the holistic query to pull the whole cluster, not split it.
+And indeed **59 % of the multi-queries are single-cluster** (gold in one topic); only 41 % genuinely span
+two clusters. But the negative survives the split. On the **cross-cluster subset — where decomposition
+*should* help** — pure decomposition still loses (holistic 0.657 → C×A 0.561, C×B 0.559) and complementary
+fusion is still not significant (cov@10 +0.027, CI [−0.017, +0.068], n=44). Spot-checks show why: the
+cross-topic queries are well-formed, but the router's *narrowed* sub-queries **drift** (a sub-query about
+"build-by-need in note-writing" retrieves note-taking notes, not the intended identity/values cluster —
+and the sharp router commits to that wrong cluster), while the multi-gold sets also include loosely-linked
+neighbour notes that are hard for *every* arm. The holistic multilingual embedding keeps the query's
+context together and already handles two-topic queries. So decomposition does not help even on its home
+turf — though at n=44 that test is underpowered; a benchmark with more, sharply-disjoint multi-topic
+queries would probe it more decisively (§10).
+
 **Verdict — a clean, now empirically complete negative.** Decomposition does not improve multi-answer
 coverage on this corpus: not pure (C×A and C×B both lose), not with the stronger router, not via
-complementary fusion (no significant gain at any k). The embedding baseline's holistic query is the best
+complementary fusion (no significant gain at any k), and not even when restricted to genuinely cross-topic
+queries. The embedding baseline's holistic query is the best
 multi-answer approach here, and the cardinality ceiling says why. (C×B is now *run and measured* — 340
 router inferences over the decomposer's sub-queries — not argued.)
 
@@ -506,6 +521,11 @@ in `results/results.json`.
 - **Small held-out set** (1,031 single / 108 multi) → finite CIs; the 0.999 bar is coarse.
   Comparisons in §5.2 use a *paired* bootstrap (per-query B−A differences) rather than comparing
   marginal CIs, so a real effect of a few points is detectable despite the set's size.
+- **The multi-answer benchmark under-tests decomposition (Arm C).** 59 % of the 108 multi-queries are
+  single-cluster (gold in one topic), which decomposition should *not* be applied to; only 44 genuinely
+  span two clusters, so Arm C's fair test runs on a small, low-cardinality (≤2-topic) slice. Decomposition
+  loses there too (§5.3), but a benchmark with more, sharply-disjoint multi-topic queries would test the
+  decomposition lever more decisively than this corpus does.
 - **Associative gold is LLM-judged.** The independent second-hop queries and their gold targets are
   written by the Sonnet workflow; a wrong gold annotation would penalise both arms equally (same
   queries, same metric code), so it does not bias A vs B, but it does add label noise to the absolute
