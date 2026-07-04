@@ -125,7 +125,38 @@ def main():
     n_params = sum(p.numel() for p in model.parameters())
     print(f"params: {n_params/1e6:.1f}M", flush=True)
 
-    opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
+    # torch's AdamW (both foreach AND single-tensor paths) uses aten::lerp, which DirectML does NOT support
+    # (microsoft/DirectML#604) -> it falls back to CPU EVERY step: a GPU<->CPU round-trip that pins the CPU
+    # at 100% while the GPU idles at ~50%, and makes a sharp on/off current pattern. This lerp-free AdamW is
+    # algebraically identical (mul_/add_ instead of lerp_) and keeps the WHOLE step on the GPU — verified by
+    # scripts/test_optimizer_dml.py (NONE fallback). No-op difference on CPU.
+    class AdamWNoLerp(torch.optim.Optimizer):
+        def __init__(self, params, lr, betas=(0.9, 0.999), eps=1e-8, weight_decay=0.0):
+            super().__init__(params, dict(lr=lr, betas=betas, eps=eps, weight_decay=weight_decay))
+
+        @torch.no_grad()
+        def step(self, closure=None):
+            for grp in self.param_groups:
+                b1, b2 = grp["betas"]
+                for p in grp["params"]:
+                    if p.grad is None:
+                        continue
+                    st = self.state[p]
+                    if not st:
+                        st["step"] = 0
+                        st["exp_avg"] = torch.zeros_like(p)
+                        st["exp_avg_sq"] = torch.zeros_like(p)
+                    st["step"] += 1
+                    p.mul_(1 - grp["lr"] * grp["weight_decay"])          # decoupled weight decay
+                    m_, v_ = st["exp_avg"], st["exp_avg_sq"]
+                    m_.mul_(b1).add_(p.grad, alpha=1 - b1)               # EMA (no lerp)
+                    v_.mul_(b2).addcmul_(p.grad, p.grad, value=1 - b2)
+                    bc1 = 1 - b1 ** st["step"]
+                    bc2 = 1 - b2 ** st["step"]
+                    denom = (v_.sqrt() / (bc2 ** 0.5)).add_(grp["eps"])
+                    p.addcdiv_(m_, denom, value=-grp["lr"] / bc1)
+
+    opt = AdamWNoLerp(model.parameters(), lr=args.lr, weight_decay=0.01)
     steps = math.ceil(len(tr_i) / args.batch) * args.epochs
     warm = int(0.05 * steps)
     sched = torch.optim.lr_scheduler.LambdaLR(
