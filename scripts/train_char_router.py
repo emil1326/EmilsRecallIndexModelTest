@@ -92,6 +92,9 @@ def main():
     ap.add_argument("--val-frac", type=float, default=0.1, help="fraction of train held out for early-stopping")
     ap.add_argument("--batch", type=int, default=64)
     ap.add_argument("--lr", type=float, default=2.5e-3)  # ~5x faster convergence than 1e-3; grad-clipping keeps it stable
+    ap.add_argument("--opt", default="adamw", choices=["adamw", "nolerp"],
+                    help="adamw = torch (correct everywhere; on DML the lerp op falls back to CPU); "
+                         "nolerp = all-GPU AdamW but DML's on-GPU optimizer numerics converge WORSE (see below)")
     ap.add_argument("--topk", type=int, default=10)
     args = ap.parse_args()
     common.set_seed()
@@ -156,7 +159,8 @@ def main():
                     denom = (v_.sqrt() / (bc2 ** 0.5)).add_(grp["eps"])
                     p.addcdiv_(m_, denom, value=-grp["lr"] / bc1)
 
-    opt = AdamWNoLerp(model.parameters(), lr=args.lr, weight_decay=0.01)
+    opt = (torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
+           if args.opt == "adamw" else AdamWNoLerp(model.parameters(), lr=args.lr, weight_decay=0.01))
     steps = math.ceil(len(tr_i) / args.batch) * args.epochs
     warm = int(0.05 * steps)
     sched = torch.optim.lr_scheduler.LambdaLR(
