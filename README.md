@@ -29,24 +29,31 @@ match, no memorization shortcut). A negative result is a valid result here — t
 Evaluated on **1,031 LLM-generated, never-trained** held-out queries (656 symptom-side + 375
 independent second-hop), source note excluded for associative scoring. Same metric code for every arm:
 
-| Subset | metric | **Arm A — embedding** | **router 0.5B** | **router 1.5B** |
-|---|---|---|---|---|
-| symptom (cause↔symptom gap) | HIT@1 / HIT@10 | 0.401 / 0.669 | 0.178 / 0.593 | 0.364 / **0.794** |
-| **associative** (independent 2-hop) | HIT@1 / HIT@10 | 0.275 / 0.579 | 0.245 / 0.640 | **0.499 / 0.877** |
-| multi-answer | coverage@10 | **0.677** | 0.493 | 0.579 |
+| Subset | metric | **Arm A — embedding** | **router 0.5B** | **router 1.5B** | **router 3B** |
+|---|---|---|---|---|---|
+| symptom (cause↔symptom gap) | HIT@1 / HIT@10 | 0.401 / 0.669 | 0.178 / 0.593 | 0.364 / 0.794 | **0.456 / 0.883** |
+| **associative** (independent 2-hop) | HIT@1 / HIT@10 | 0.275 / 0.579 | 0.245 / 0.640 | 0.499 / 0.877 | **0.515 / 0.893** |
+| multi-answer | coverage@10 | **0.677** | 0.493 | 0.579 | 0.590 |
 
 Invalid-slug rate **0** everywhere. The story is **size-dependent and turns on the associative case**:
 the 0.5B router loses overall (it only ties associative), but the **1.5B router decisively beats the
 embedding baseline on associative two-hop recall** — paired bootstrap HIT@1 **+0.224** (95% CI
 [+0.160, +0.291]) and HIT@10 **+0.299** ([+0.245, +0.355]), both clear of zero — and wins symptom
 HIT@10, while **still losing multi-answer coverage** (0.579 vs 0.677). So **H1 is partially supported**
-(associative yes, multi-answer no), and the associative advantage **scales steeply** (HIT@10
-0.640→0.877 across 0.5B→1.5B) — *no plateau yet*, which is the opposite of what H2 predicted; the
-pending **3B** run tests saturation. The comparison is deliberately asymmetric (the router is trained on
-the corpus link graph, the baseline is zero-shot on it) — so the win means *a router that learned the
-associations generalizes to novel second-hop phrasings cosine can't bridge*. No arm clears the absolute
-bar (HIT@1 > 0.80). Query decomposition (Arm C) *lowered* coverage (0.677 → 0.580). Full per-*k* tables,
-paired CIs, and the verdict are in [`paper/PAPER.md`](paper/PAPER.md).
+(associative yes, multi-answer no), and the win **holds at 3B** (associative +0.315 vs baseline).
+
+**H2 — the 0.5B→1.5B→3B curve gives a clean dissociation.** Both two-hop tasks climb steeply to 1.5B,
+then split: the **associative** advantage **flattens** — 3B adds *no significant gain* (paired HIT@1
++0.016, 95% CI [−0.037, +0.075]; HIT@10 +0.016, [−0.019, +0.051]) — while **symptom keeps climbing**
+(HIT@1 +0.092, [+0.050, +0.133]). Associative recall is a **formulation** win (learning the link graph,
+which a mid-size model captures — a from-scratch char-CNN, Arm D, even wins it); symptom is a **capacity**
+win that keeps paying for scale. See [`paper/router_scaling.svg`](paper/router_scaling.svg).
+
+The comparison is deliberately asymmetric (the router is trained on the corpus link graph, the baseline
+is zero-shot on it) — so the win means *a router that learned the associations generalizes to novel
+second-hop phrasings cosine can't bridge*. No arm clears the absolute bar (HIT@1 > 0.80). Query
+decomposition (Arm C) *lowered* coverage (0.677 → 0.580). Full per-*k* tables, paired CIs, the Arm D
+char-CNN, and the verdict are in [`paper/PAPER.md`](paper/PAPER.md).
 
 ## Why the evaluation is trustworthy
 
