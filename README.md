@@ -8,7 +8,7 @@ associative ("two-hop") and multi-answer recall, where embedding retrieval is do
 ![data: 100% synthetic](https://img.shields.io/badge/data-100%25%20synthetic-green.svg)
 ![status: reproducible](https://img.shields.io/badge/reproducible-seed%2042-orange.svg)
 
-A self-contained, reproducible experiment that pits three retrieval arms against each other on the
+A self-contained, reproducible experiment that pits four retrieval arms against each other on the
 **same held-out**, evaluated with a protocol built to measure genuine generalization (no verbatim
 match, no memorization shortcut). A negative result is a valid result here — the numbers decide.
 
@@ -16,13 +16,14 @@ match, no memorization shortcut). A negative result is a valid result here — t
 
 ---
 
-## The three arms
+## The four arms
 
 | Arm | Idea | Where it runs |
 |-----|------|---------------|
 | **A — Embedding baseline** | `multilingual-e5-small` dense + BM25, cosine → top-k slugs. No training. The bar to beat. | CPU |
 | **B — Generative router (DSI)** | LoRA-fine-tune a small LM to emit the note **slug** from a query; the *weights become the index*. Inference ranks every valid slug by likelihood — **0 hallucinated ids** by construction. | AMD RX 9070 XT via DirectML |
 | **C — Query decomposition** | Split a multi-answer query into _K_ single-target sub-queries, retrieve each via A or B, union → coverage. Composes with A or B. | local LLM + A/B |
+| **D — From-scratch char-CNN (control)** | A tiny character-level CNN (~1–19M params, **no pretraining**) trained on the same query→slug pairs. Isolates whether the associative win is the *routing formulation* or the base model's pretrained semantics. | CPU (minutes) |
 
 ## Results
 
@@ -48,6 +49,12 @@ then split: the **associative** advantage **flattens** — 3B adds *no significa
 (HIT@1 +0.092, [+0.050, +0.133]). Associative recall is a **formulation** win (learning the link graph,
 which a mid-size model captures — a from-scratch char-CNN, Arm D, even wins it); symptom is a **capacity**
 win that keeps paying for scale. See [`paper/router_scaling.svg`](paper/router_scaling.svg).
+
+**Arm D nails it down.** A **from-scratch character-level CNN with zero pretraining** also beats the
+embedding baseline on associative recall (converged **1.3M-param** model: HIT@10 **0.643** vs 0.579) and
+scales cleanly with size — so the associative advantage really is the **routing formulation** (learning
+the link graph), not pretrained semantics. Only *symptom* recall stays weak from scratch (it needs the
+pretrained model). This points to a fully local, laptop-CPU deployment ([`paper/PAPER.md`](paper/PAPER.md) §12).
 
 The comparison is deliberately asymmetric (the router is trained on the corpus link graph, the baseline
 is zero-shot on it) — so the win means *a router that learned the associations generalizes to novel
