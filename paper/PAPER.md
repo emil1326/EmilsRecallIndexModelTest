@@ -333,8 +333,9 @@ arm clears the bar: associative HIT@1 reaches only 0.515.
   +0.224 (95 % CI [+0.160, +0.291]) and HIT@10 +0.299 ([+0.245, +0.355]), both clear of zero; it also
   wins symptom HIT@10 (+0.125 [+0.079, +0.171]) and ties symptom HIT@1. This is the hypothesis landing on
   its main axis — the router, having *learned* the corpus's link graph, generalises to novel second-hop
-  phrasings that zero-shot cosine cannot bridge (§5.2). The win **holds and widens at 3B** (associative
-  paired HIT@10 +0.315 vs baseline, CI [+0.261, +0.371]). **But the multi-answer half of H1 is not
+  phrasings that zero-shot cosine cannot bridge (§5.2). The win **holds at 3B** (associative paired HIT@10
+  +0.315 vs baseline, CI [+0.261, +0.371] — essentially the 1.5B margin, consistent with the H2 plateau).
+  **But the multi-answer half of H1 is not
   supported** at any size: coverage@10 stays 0.579 (1.5B) / 0.590 (3B) vs 0.677. Net: H1 holds for
   associative, fails for multi-answer.
 - **H2 — partially supported, and it *dissociates* by query type.** The completed 0.5B→1.5B→3B curve

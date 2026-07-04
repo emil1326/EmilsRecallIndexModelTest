@@ -77,17 +77,20 @@ for v in [0, 0.2, 0.4, 0.6, 0.8, 1.0]:
 for sz, pb in SIZES.items():
     svg.append(f'<text x="{px(pb):.1f}" y="{H-B+18}" font-size="11" fill="#555" text-anchor="middle">{sz}</text>')
 # baseline reference lines
-for y, c, lab in [(B_assoc10, ASSOC, f"baseline assoc H@10 ({B_assoc10:.3f})"),
-                  (B_symp10, SYMP, f"baseline symptom H@10 ({B_symp10:.3f})")]:
+for y, c, lab in [(B_assoc10, ASSOC, f"baseline assoc ({B_assoc10:.3f})"),
+                  (B_symp10, SYMP, f"baseline symptom ({B_symp10:.3f})")]:
     svg.append(f'<line x1="{L}" y1="{py(y):.1f}" x2="{W-R}" y2="{py(y):.1f}" stroke="{c}" '
                f'stroke-width="1.3" stroke-dasharray="3 4" opacity="0.55"/>')
     svg.append(f'<text x="{W-R+6}" y="{py(y)+3:.1f}" font-size="9.5" fill="{c}" opacity="0.85">{lab}</text>')
 # series: HIT@10 solid, HIT@1 dashed
 a10, a1 = series("assoc", "hit@10"), series("assoc", "hit@1")
 s10, s1 = series("symptom", "hit@10"), series("symptom", "hit@1")
-for pts, col, dash in [(a10, ASSOC, ""), (a1, ASSOC, "5 4"), (s10, SYMP, ""), (s1, SYMP, "5 4")]:
+# assoc labels ABOVE the point, symptom labels BELOW — separates blue/red everywhere so the
+# near-coincident 3B HIT@10 points (assoc 0.893 vs symptom 0.883) don't collide.
+for pts, col, dash, dy in [(a10, ASSOC, "", -9), (a1, ASSOC, "5 4", -9),
+                           (s10, SYMP, "", 16), (s1, SYMP, "5 4", 16)]:
     svg.append(line(pts, col, dash=dash))
-    svg.append(dots(pts, col))
+    svg.append(dots(pts, col, dy=dy))
 # shade the 1.5B->3B step to call out where assoc flattens
 svg.append(f'<rect x="{px(1.54):.1f}" y="{T}" width="{px(3.09)-px(1.54):.1f}" height="{H-B-T}" '
            f'fill="#000" opacity="0.03"/>')
