@@ -2,10 +2,10 @@
 
 *An honest, reproducible head-to-head. A negative result is a valid result; the numbers decide.*
 
-> Status: Arm A (baseline), Arm B generative router at **0.5B and 1.5B**, and Arm C (C×A) are run and
-> scored on the same clean held-out. **3B is pending** (one more overnight run on the same hardware) —
-> it is the point that tests whether the sharp 0.5B→1.5B scaling plateaus. Numbers below are final for
-> 0.5B/1.5B; §5.2/§6/§7 note where the 3B point will land.
+> Status: Arm A (baseline), Arm B generative router at **0.5B, 1.5B and 3B**, and Arm C (C×A) are run and
+> scored on the same clean held-out. The 3B point completes the scaling curve: the sharp 0.5B→1.5B
+> associative climb **flattens** (no significant gain 1.5B→3B), while *symptom* recall keeps rising with
+> size — a clean dissociation (§5.2/§7). All numbers below are final.
 
 ## Abstract
 
@@ -23,10 +23,12 @@ and it turns on the associative case. At **0.5B** the router loses overall (symp
 multi-answer) and only ties on associative. At **1.5B** it **decisively beats the baseline
 on associative two-hop recall** — paired HIT@1 +0.224 and HIT@10 +0.299 (both 95 % CIs clear
 of zero) — and wins symptom HIT@10, ties symptom HIT@1, while still losing multi-answer
-coverage (0.579 vs 0.677). So **H1 is partially supported** (associative yes, multi-answer no),
-and the associative advantage **scales sharply with size** (HIT@10 0.640→0.877 across
-0.5B→1.5B) — i.e. **no plateau is visible yet**, which is the opposite of what H2 predicted; the
-pending 3B point tests whether it saturates. The router still clears neither absolute bar. Query
+coverage (0.579 vs 0.677). So **H1 is partially supported** (associative yes, multi-answer no).
+On H2 the completed 0.5B→1.5B→3B curve shows a **dissociation**: the associative advantage climbs
+sharply to 1.5B (HIT@10 0.640→0.877) then **flattens — 3B adds no significant gain** (paired HIT@1
++0.016, 95 % CI [−0.037, +0.075]; HIT@10 +0.016, CI [−0.019, +0.051]), whereas *symptom* recall keeps
+rising with scale (HIT@1 +0.092, CI [+0.050, +0.133]). The two two-hop tasks respond to size
+oppositely. The router still clears neither absolute bar. Query
 decomposition (Arm C) *lowered* coverage. The comparison is deliberately asymmetric — the router
 was fine-tuned on the corpus's link graph, the baseline is zero-shot on it — so the associative
 win means a router that *learned* the associations generalizes to novel second-hop phrasings that
@@ -166,7 +168,7 @@ spot. Calibration: single-answer is *harder* than the reference system (symptom 
 the symptom queries are deliberately divorced from the notes), while multi-answer is *easier* (0.68 vs
 ref 0.3–0.5, because cluster gold-sets are lexically tight); both are noted in §10.
 
-### 5.2 Arm B — generative router (Qwen2.5, LoRA at 0.5B and 1.5B)
+### 5.2 Arm B — generative router (Qwen2.5, LoRA at 0.5B, 1.5B and 3B)
 
 Each router is LoRA-fine-tuned on the 8,629 training pairs (anchors + train queries) and ranks every
 valid slug by length-normalised likelihood — **invalid-slug rate 0** by construction, no hallucinated
@@ -178,8 +180,8 @@ ids possible. Scored on the identical clean held-out as the baseline, same metri
 |---|---|---|---|---|---|---|---|
 | baseline A | 0.401 | 0.669 | 0.275 | 0.579 | 0.374 | **0.677** | 0 |
 | **0.5B** | 0.178 | 0.593 | 0.245 | 0.640 | 0.360 | 0.493 | 0 |
-| **1.5B** | 0.364 | **0.794** | **0.499** | **0.877** | **0.617** | 0.579 | 0 |
-| 3B | *pending — one overnight run; tests whether the 0.5B→1.5B climb plateaus (H2)* | | | | | | |
+| **1.5B** | 0.364 | 0.794 | 0.499 | 0.877 | 0.617 | 0.579 | 0 |
+| **3B** | **0.456** | **0.883** | **0.515** | **0.893** | **0.647** | **0.590** | 0 |
 
 **Reading — head-to-head vs. the baseline (paired bootstrap on per-query B−A differences).**
 
@@ -201,9 +203,34 @@ At **1.5B the picture flips on exactly the hypothesised axis** — and the effec
 So **H1 is partially supported**: on **associative two-hop recall the 1.5B router beats the baseline
 decisively** (HIT@1 0.499 vs 0.275, HIT@10 0.877 vs 0.579, both CIs clear of zero), it also wins symptom
 HIT@10 and pulls level on symptom HIT@1, **but it still loses multi-answer coverage** (0.579 vs 0.677) —
-that half of H1 is not supported. The scaling is steep: associative HIT@10 climbs **0.640 → 0.877** and
-HIT@1 **0.245 → 0.499** across a single size step, so **no plateau is visible between 0.5B and 1.5B**
-(the 3B point tests saturation; §5.2 table).
+that half of H1 is not supported.
+
+**Scaling (0.5B → 1.5B → 3B) — a dissociation, and it is the H2 answer.** The 0.5B→1.5B step is a steep
+climb on *both* two-hop tasks (associative HIT@10 +0.237, symptom +0.201, both paired-significant). The
+1.5B→3B step splits them:
+
+| subset · metric | 3B − 1.5B (paired) | 95 % CI | verdict |
+|---|---|---|---|
+| associative HIT@1 | +0.016 | [−0.037, +0.075] | **no significant gain** |
+| associative HIT@10 | +0.016 | [−0.019, +0.051] | **no significant gain** |
+| symptom HIT@1 | **+0.092** | [+0.050, +0.133] | still climbing |
+| symptom HIT@10 | **+0.088** | [+0.058, +0.119] | still climbing |
+
+So past ~1.5B the **associative** advantage shows *diminishing returns* — doubling the base model buys no
+detectable gain (the CI does not exclude a small real effect up to ≈+0.05, but rules out anything like the
++0.24 of the previous step). **Symptom**, by contrast, keeps improving significantly at 3B. The cleanest
+read is HIT@1, which is ceiling-free on both tasks (associative 0.515, symptom 0.456 — both far from 1.0):
+associative HIT@1 is flat (+0.016, n.s.) while symptom HIT@1 climbs (+0.092). We *conjecture* the reason
+is that associative recall is a **formulation** win — learning the `[[wikilink]]` graph, which a mid-size
+model captures fully — whereas symptom recall is a **capacity/semantics** win that keeps paying off with
+scale (Arm D, §5.4, supports this: a *from-scratch* char-CNN already wins associative but stays weak on
+symptom). One honest alternative: symptom simply sits lower, so it has more headroom — but symptom has
+only ~1.7× the room to 1.0 yet gains ~5.5× as much at 3B, and the ceiling-free HIT@1 shows the same split,
+so headroom alone does not explain it.
+
+The curve is plotted in [`router_scaling.svg`](router_scaling.svg) (regenerate with
+`python scripts/plot_router_scaling.py`): the associative lines flatten across the shaded 1.5B→3B step
+while the symptom lines keep rising.
 
 **Why it wins — state it plainly.** The comparison is asymmetric by design: the router is fine-tuned on
 the corpus's `[[wikilink]]` graph, the embedding baseline is zero-shot on it. So the associative win is
@@ -257,6 +284,7 @@ compared at its own best, not an arbitrary epoch count.
 | 16M | 10.1M | 0.408 | 0.723 | 0.471 | @50 ep (fixed) † |
 | *ref* baseline A | — | 0.275 | 0.579 | 0.669 | — |
 | *ref* Qwen-1.5B router | — | 0.499 | 0.877 | 0.794 | — |
+| *ref* Qwen-3B router | — | 0.515 | 0.893 | 0.883 | — |
 
 † 8M/16M here are at a *fixed 50 epochs* (undertrained — the converged 2M beats its own 50-epoch value,
 0.643 vs 0.573), so these two **understate**; their converged points are pending (future runs). The
@@ -293,6 +321,10 @@ clears the absolute bar anywhere**: associative HIT@1 0.499 is still short of 0.
 0.999. Beating the bar-setter (the embedding baseline) is real and paired-significant; *reaching* the
 north-star (near-perfect per-subset precision) remains out of range at this corpus and model size.
 
+At **3B** the gaps narrow a little further — most on symptom, which keeps scaling (HIT@10 gap −0.33 → −0.12;
+0.669 → 0.883) — while associative barely moves (HIT@10 gap −0.12 → −0.11; the H2 plateau, §5.2). Still no
+arm clears the bar: associative HIT@1 reaches only 0.515.
+
 ## 7. Verdict
 
 - **H1 — partially supported, and it is size-dependent.** At **0.5B** the router loses overall (symptom
@@ -301,13 +333,23 @@ north-star (near-perfect per-subset precision) remains out of range at this corp
   +0.224 (95 % CI [+0.160, +0.291]) and HIT@10 +0.299 ([+0.245, +0.355]), both clear of zero; it also
   wins symptom HIT@10 (+0.125 [+0.079, +0.171]) and ties symptom HIT@1. This is the hypothesis landing on
   its main axis — the router, having *learned* the corpus's link graph, generalises to novel second-hop
-  phrasings that zero-shot cosine cannot bridge (§5.2). **But the multi-answer half of H1 is not
-  supported**: coverage@10 stays 0.579 vs 0.677. Net: H1 holds for associative, fails for multi-answer.
-- **H2 — no plateau observed between 0.5B and 1.5B; it *refutes* the plateau so far.** H2 predicted recall
-  would *plateau* with size on a corpus this small. Instead the associative advantage climbs steeply
-  (HIT@10 0.640 → 0.877, HIT@1 0.245 → 0.499 over one size step). Two rising points are not a plateau —
-  they postpone the question. **The pending 3B run is exactly the test**: if it saturates near 1.5B, H2 is
-  supported; if it keeps climbing, H2 is refuted.
+  phrasings that zero-shot cosine cannot bridge (§5.2). The win **holds and widens at 3B** (associative
+  paired HIT@10 +0.315 vs baseline, CI [+0.261, +0.371]). **But the multi-answer half of H1 is not
+  supported** at any size: coverage@10 stays 0.579 (1.5B) / 0.590 (3B) vs 0.677. Net: H1 holds for
+  associative, fails for multi-answer.
+- **H2 — partially supported, and it *dissociates* by query type.** The completed 0.5B→1.5B→3B curve
+  answers H2 cleanly. The first step (0.5B→1.5B) climbs steeply on *both* two-hop tasks. The second step
+  (1.5B→3B) splits them: on **associative**, 3B adds **no significant gain** (paired HIT@1 +0.016, 95 % CI
+  [−0.037, +0.075]; HIT@10 +0.016, CI [−0.019, +0.051]) — diminishing returns after ~1.5B (the CI does not
+  exclude a small real effect, but rules out another jump on the scale of the +0.24 before it). On
+  **symptom**, 3B keeps improving significantly (HIT@1 +0.092, CI [+0.050, +0.133]; HIT@10 +0.088,
+  CI [+0.058, +0.119]). So H2's "bigger ≠ proportionally better" holds for the associative axis but fails
+  for symptom. Best evidence is the ceiling-free HIT@1 (both tasks well under 1.0): associative flat,
+  symptom climbing. We *conjecture* the split is **formulation vs capacity** — associative recall is
+  learning the link graph (a mid-size model already captures it; a from-scratch char-CNN even wins it, §5.4),
+  while symptom recall needs pretrained semantics that scale keeps improving. (Alternative — symptom just
+  has more headroom — is weak here: it has ~1.7× the room but ~5.5× the 3B gain, and HIT@1 removes the
+  ceiling entirely.)
 - **Absolute bar — still unmet by every arm.** Beating the bar-setter ≠ reaching the north-star: the best
   associative HIT@1 is 0.499 (bar 0.80) and HIT@10 0.877 (bar 0.999). The relative win is real; the
   precision target is not yet in range (§6).
@@ -398,10 +440,12 @@ in `results/results.json`.
 - **Single run per size, one seed.** Each router size is one LoRA run at seed 42; no seed variance is
   reported. The 0.5B→1.5B jump is far larger than plausible seed noise, but the exact magnitudes carry
   single-run uncertainty on top of the reported bootstrap CIs.
-- **Compute budget, not method, bounds the sweeps.** The 3B router and the fully-converged char-CNN at
-  the largest sizes are future runs; the numbers reported are final for the sizes shown. This is a
-  resource limit on coverage, not a methodological threat — every arm is scored on the same held-out with
-  the same metric code.
+- **Compute budget, not method, bounds the sweeps.** The router sweep is complete through 3B; the
+  fully-converged char-CNN at the largest sizes (8M+) remains a future run, and the whole sweep is one
+  seed per size (above). A 7B+ router would firm up the associative-plateau claim (the 3B−1.5B CI still
+  admits a small real effect), but the hardware is crash-prone and the narrow claim — *no significant gain
+  past 1.5B, versus a large one before it* — does not require it. This is a resource limit on coverage, not
+  a methodological threat — every arm is scored on the same held-out with the same metric code.
 
 ## 11. Implications for a real personal-memory system
 
@@ -420,11 +464,14 @@ shape this points to is **hybrid**: keep the cheap embedding daemon for broad re
 coverage (where it still wins), and fire a small learned router on the **associative / two-hop** slice —
 the queries whose answer is a *linked* note rather than a lexically similar one. The router's cost
 (per-query generation over a slug trie, invalid-slug rate 0) is justified precisely there and nowhere
-else. Two open questions remain before productionising: (1) does the associative advantage keep climbing
-or plateau at 3B (the pending run — H2); and (2) it must be **kept fresh** as the vault grows, which is
+else. Two questions bear on productionising: (1) how far the associative advantage scales — now answered
+(it flattens after ~1.5B — H2); and (2) it must be **kept fresh** as the vault grows, which is
 the consolidation problem — periodically re-fold new links into the weights (LoRA-merge, not full
-retrain). The multi-answer gap and the still-unmet absolute bar say the embedding baseline is not going
-anywhere; the router is a targeted specialist, and the experiment shows it becomes a *good* one with size.
+retrain). On (1) the 3B run now answers: the associative advantage **stops paying for scale after ~1.5B**
+(3B adds no significant gain there), so the right specialist is a *mid-size* router, not the biggest one
+affordable — spend extra capacity only if *symptom* recall (which does keep scaling) is the goal. The
+multi-answer gap and the still-unmet absolute bar say the embedding baseline is not going anywhere; the
+router is a targeted specialist, and the experiment shows it becomes a *good* one at modest size.
 
 ## 12. Feasibility on consumer hardware
 
