@@ -1,0 +1,52 @@
+{
+  "hardware": "CPU (same for all arms)",
+  "notes": "index build / training excluded (offline); router extrapolated from a K-slug batch; char-CNN random-init (latency=architecture).",
+  "A \u2014 embedding (e5+BM25)": {
+    "median_ms": 15.9,
+    "min_ms": 13.91,
+    "max_ms": 21.19,
+    "n": 20
+  },
+  "char-CNN 0.5M": {
+    "median_ms": 0.86,
+    "min_ms": 0.75,
+    "max_ms": 0.95,
+    "n": 20
+  },
+  "char-CNN 2M": {
+    "median_ms": 1.96,
+    "min_ms": 1.77,
+    "max_ms": 2.28,
+    "n": 20
+  },
+  "char-CNN 8M": {
+    "median_ms": 3.43,
+    "min_ms": 3.28,
+    "max_ms": 3.74,
+    "n": 20
+  },
+  "char-CNN 16M": {
+    "median_ms": 8.68,
+    "min_ms": 6.99,
+    "max_ms": 14.47,
+    "n": 20
+  },
+  "router 0.5B (extrap. from 16 slugs)": {
+    "median_ms": 42475.75,
+    "min_ms": 41596.61,
+    "max_ms": 48618.38,
+    "n": 5
+  },
+  "router 1.5B (extrap. from 16 slugs)": {
+    "median_ms": 162889.86,
+    "min_ms": 143797.96,
+    "max_ms": 185364.86,
+    "n": 5
+  },
+  "router 3B (extrap. from 16 slugs)": {
+    "median_ms": 319469.9,
+    "min_ms": 294313.0,
+    "max_ms": 353647.8,
+    "n": 5
+  }
+}

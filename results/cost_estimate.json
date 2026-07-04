@@ -1,0 +1,99 @@
+{
+  "token_stats": {
+    "prompt_tok": 27.4,
+    "slug_tok": 9.6,
+    "e5_query_tok": 28.0,
+    "n_slugs": 672
+  },
+  "arms": [
+    {
+      "arm": "A \u2014 embedding (e5-small+BM25)",
+      "flops_per_query": 6598215417.047526,
+      "flops_human": "6.60 GFLOP",
+      "vs_baseline": 1.0,
+      "forward_passes": 1,
+      "note": "encode query once (28 tok), cosine over 672"
+    },
+    {
+      "arm": "char-CNN 0.5M",
+      "flops_per_query": 60456960.0,
+      "flops_human": "60.46 MFLOP",
+      "vs_baseline": 0.0092,
+      "forward_passes": 1,
+      "note": "one conv forward over 192 chars -> 672-way softmax"
+    },
+    {
+      "arm": "char-CNN 2M",
+      "flops_per_query": 240451584.0,
+      "flops_human": "240.45 MFLOP",
+      "vs_baseline": 0.0364,
+      "forward_passes": 1,
+      "note": "one conv forward over 192 chars -> 672-way softmax"
+    },
+    {
+      "arm": "char-CNN 8M",
+      "flops_per_query": 959053824.0,
+      "flops_human": "959.05 MFLOP",
+      "vs_baseline": 0.1454,
+      "forward_passes": 1,
+      "note": "one conv forward over 192 chars -> 672-way softmax"
+    },
+    {
+      "arm": "char-CNN 16M",
+      "flops_per_query": 2933489664.0,
+      "flops_human": "2.93 GFLOP",
+      "vs_baseline": 0.4446,
+      "forward_passes": 1,
+      "note": "one conv forward over 192 chars -> 672-way softmax"
+    },
+    {
+      "arm": "router 0.5B [as-run]",
+      "flops_per_query": 24535536810863.24,
+      "flops_human": "24.54 TFLOP",
+      "vs_baseline": 3718.511,
+      "forward_passes": 672,
+      "note": "672 forwards x (27+9.6) tok (re-encodes prompt each slug)"
+    },
+    {
+      "arm": "router 0.5B [KV-shared floor]",
+      "flops_per_query": 6371018816682.832,
+      "flops_human": "6.37 TFLOP",
+      "vs_baseline": 965.567,
+      "forward_passes": 1,
+      "note": "prompt once + 672 slug completions (9.6 tok each)"
+    },
+    {
+      "arm": "router 1.5B [as-run]",
+      "flops_per_query": 76487300989330.75,
+      "flops_human": "76.49 TFLOP",
+      "vs_baseline": 11592.1194,
+      "forward_passes": 672,
+      "note": "672 forwards x (27+9.6) tok (re-encodes prompt each slug)"
+    },
+    {
+      "arm": "router 1.5B [KV-shared floor]",
+      "flops_per_query": 19861070805043.645,
+      "flops_human": "19.86 TFLOP",
+      "vs_baseline": 3010.067,
+      "forward_passes": 1,
+      "note": "prompt once + 672 slug completions (9.6 tok each)"
+    },
+    {
+      "arm": "router 3B [as-run]",
+      "flops_per_query": 153471272764306.5,
+      "flops_human": "153.47 TFLOP",
+      "vs_baseline": 23259.5123,
+      "forward_passes": 672,
+      "note": "672 forwards x (27+9.6) tok (re-encodes prompt each slug)"
+    },
+    {
+      "arm": "router 3B [KV-shared floor]",
+      "flops_per_query": 39851109602327.836,
+      "flops_human": "39.85 TFLOP",
+      "vs_baseline": 6039.68,
+      "forward_passes": 1,
+      "note": "prompt once + 672 slug completions (9.6 tok each)"
+    }
+  ],
+  "methodology": "Forward FLOPs ~= 2*N_params*n_tokens. HEADLINE = the KV-shared FLOOR (fair method cost: baseline encodes the query once, router caches the prompt KV across slugs). '[as-run]' is our implementation which re-encodes the prompt per slug (~4x the floor) \u2014 a repro footnote, not the method cost. Structural: the router is O(N_slugs) forwards/query while A and D are O(1) \u2014 so the router's multiplier GROWS with corpus size (it is ~Nx at N_slugs=672, not a universal constant; it worsens ~10x per decade of corpus growth, reinforcing that a tiny corpus is generative retrieval's favorable regime). Offline costs excluded symmetrically (A's index build, B's LoRA training). Attention's quadratic term is negligible at these short sequences."
+}

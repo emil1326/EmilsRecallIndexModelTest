@@ -36,7 +36,10 @@ cosine similarity cannot bridge. **A striking control (Arm D):** a **tiny from-s
 CNN with *no* pretraining** also beats the baseline on associative recall (converged 1.3M-param model:
 HIT@10 0.643 vs 0.579) and scales with size — so the associative advantage is the **routing formulation**
 (learning the link graph), not pretrained semantics; only *symptom* (vocabulary-gap) recall needs the
-pretrained model. This points to a fully local, laptop-CPU deployment (§12).
+pretrained model. **Cost seals it:** the char-CNN *Pareto-dominates* the baseline — ~25× fewer FLOPs and
+~8× lower latency (2 ms/query on CPU) *and* better associative recall — while the 0.5–3B router pays a
+**~3,000–6,000× compute premium** (it does O(N) forward passes per query) for its top-end recall (§5.5).
+This points to a fully local, laptop-CPU deployment (§12).
 
 ## 1. Hypotheses
 
@@ -305,6 +308,42 @@ is clean: **associative = formulation (a tiny scratch model suffices); symptom =
 model closes it).** Invalid-slug rate is 0 (the classes *are* the slugs). The deployment consequences of
 this tiny-and-local arm are in §12.
 
+### 5.5 Cost per query — compute and latency
+
+Accuracy is only half the picture; the arms differ by **three to four orders of magnitude in cost**. We
+report a hardware-independent **compute** unit (FLOPs per query, forward pass ≈ 2·N_params·tokens) and a
+same-hardware **wall-clock** (median ms/query, every arm timed on the *same CPU*). Query tokens: prompt
+27, slug 9.6, 672 slugs (`scripts/estimate_cost.py`, `scripts/bench_latency.py`).
+
+| Arm (assoc HIT@10) | FLOPs/query | vs. baseline | latency (CPU) | vs. baseline |
+|---|---|---|---|---|
+| char-CNN 2M — 1.3M params (0.643) | **0.24 GFLOP** | **0.04× (25× less)** | **1.96 ms** | **0.12× (8× faster)** |
+| char-CNN 16M — 10M params (0.723†) | 2.9 GFLOP | 0.44× | 8.7 ms | 0.55× |
+| **A — embedding e5+BM25 (0.579)** | 6.6 GFLOP | 1× | 15.9 ms | 1× |
+| B — router 0.5B (0.640) | 6.4 TFLOP | ~1,000× | 42 s | ~2,700× |
+| B — router 1.5B (0.877) | 20 TFLOP | ~3,000× | 163 s | ~10,000× |
+| B — router 3B (0.893) | 40 TFLOP | ~6,000× | 319 s | ~20,000× |
+
+FLOPs are the **KV-shared floor** (the fair method cost: the baseline encodes the query once; the router
+caches the prompt KV across slugs). Our implementation re-encodes the prompt per slug, so its *as-run*
+FLOPs and the CPU latency above are ~4× this floor — a repro detail, not the intrinsic cost. Offline costs
+are excluded symmetrically (A's index build, B's LoRA training). The router deploys on GPU (the 3B ran at
+~20 s/query on DirectML); the all-CPU column keeps the comparison apples-to-apples.
+
+**Why the gap is structural — and grows.** The router does **O(N_slugs) forward passes per query** (it
+scores every one of the 672 slugs), while A and D are **O(1)** (one query encode / one 672-way head + cheap
+dot products). So the router's multiplier is **not a constant** — it scales with corpus size: ~3,000× at
+672 notes, ~10× worse per decade of growth. This is the compute face of the same effect Pradeep et al.
+(2023) report — generative retrieval degrades at scale, and a tiny corpus is its favorable regime (§8).
+
+**The cost–accuracy frontier.** On associative recall the three cheap-to-dear points are: baseline 0.579
+(6.6 GFLOP) → **char-CNN 0.643 at 0.24 GFLOP** → router 0.877 at 20 TFLOP. So the char-CNN **Pareto-
+dominates the embedding baseline** — it is *both* cheaper (25× fewer FLOPs, 8× lower latency) *and* better
+on associative — which makes Arm D not merely a scientific control but the **deployable** associative
+retriever. The 1.5B/3B router buys the *highest* associative recall (0.877/0.893), but at a **~3,000–6,000×
+compute premium** that is only worth paying where that top-end recall is the goal and a GPU is on hand.
+This is the quantitative backbone of the deployment discussion in §12.
+
 ## 6. Distance to the bar (per subset)
 
 Bar: HIT@1 > 0.80, HIT@10 / coverage@10 > 0.999. Best-of-each distances (router = 1.5B):
@@ -482,6 +521,11 @@ characters straight to a note index. With **no pretraining** it already **beats 
 on associative two-hop recall** and scales with size. Because it is small, character-level, and
 structurally simple, it opens a deployment story the larger router cannot match: **you can add a note
 to your memory on a laptop, in real time, on CPU alone.**
+
+Querying is just as cheap. Retrieval is a single CPU forward pass — **~2 ms/query** (§5.5), 8× faster and
+25× fewer FLOPs than the embedding baseline, versus **minutes** per query for the router on the same CPU
+(the router deploys on a GPU; the char-CNN does not need one). So *both* sides — read and write — run
+comfortably on a laptop CPU, which the 0.5–3B router (3,000–6,000× the baseline's compute, §5.5) cannot.
 
 **Why adding a note is cheap.** The char-CNN factors into two parts:
 

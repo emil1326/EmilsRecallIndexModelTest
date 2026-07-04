@@ -56,6 +56,18 @@ scales cleanly with size — so the associative advantage really is the **routin
 the link graph), not pretrained semantics. Only *symptom* recall stays weak from scratch (it needs the
 pretrained model). This points to a fully local, laptop-CPU deployment ([`paper/PAPER.md`](paper/PAPER.md) §12).
 
+**And it's the cheapest arm by far.** Cost per query (FLOPs = hardware-independent; latency = same CPU):
+the char-CNN *Pareto-dominates* the baseline — **~25× fewer FLOPs and ~8× lower latency (2 ms/query)** *and*
+better associative recall — while the 0.5–3B router pays a **~3,000–6,000× compute premium** (it does one
+forward pass **per note**, O(N), so the multiplier grows with the corpus) for its top-end recall.
+
+| arm (assoc HIT@10) | FLOPs/query | latency (CPU) |
+|---|---|---|
+| char-CNN 2M (0.643) | **0.24 GFLOP** (25× less) | **1.96 ms** (8× faster) |
+| baseline e5+BM25 (0.579) | 6.6 GFLOP | 15.9 ms |
+| router 1.5B (0.877) | 20 TFLOP (~3,000×) | 163 s |
+| router 3B (0.893) | 40 TFLOP (~6,000×) | 319 s |
+
 The comparison is deliberately asymmetric (the router is trained on the corpus link graph, the baseline
 is zero-shot on it) — so the win means *a router that learned the associations generalizes to novel
 second-hop phrasings cosine can't bridge*. No arm clears the absolute bar (HIT@1 > 0.80). Query
