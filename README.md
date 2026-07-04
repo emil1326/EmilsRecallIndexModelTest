@@ -52,7 +52,8 @@ win that keeps paying for scale. See [`paper/router_scaling.svg`](paper/router_s
 
 **Arm D nails it down.** A **from-scratch character-level CNN with zero pretraining** also beats the
 embedding baseline on associative recall (converged **1.3M-param** model: HIT@10 **0.643** vs 0.579) and
-scales cleanly with size — so the associative advantage really is the **routing formulation** (learning
+scales cleanly with size ([`paper/arm_d_scaling.svg`](paper/arm_d_scaling.svg)) — so the associative
+advantage really is the **routing formulation** (learning
 the link graph), not pretrained semantics. Only *symptom* recall stays weak from scratch (it needs the
 pretrained model). This points to a fully local, laptop-CPU deployment ([`paper/PAPER.md`](paper/PAPER.md) §12).
 
