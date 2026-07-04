@@ -68,6 +68,11 @@ forward pass **per note**, O(N), so the multiplier grows with the corpus) for it
 | router 1.5B (0.877) | 20 TFLOP (~3,000×) | 163 s |
 | router 3B (0.893) | 40 TFLOP (~6,000×) | 319 s |
 
+**Complexity per query** (N = notes, L = query length): baseline and char-CNN call the model **O(1)** times
+(one encode / one conv forward) then score all notes in a cheap O(N) tail; the router calls the model
+**O(N)** times — one full forward *per note* — so its cost is **O(N·L)** and grows with the corpus. The
+char-CNN is also **O(L)** in query length (convolutions, no O(L²) attention). Details in `paper/PAPER.md` §5.5.
+
 The comparison is deliberately asymmetric (the router is trained on the corpus link graph, the baseline
 is zero-shot on it) — so the win means *a router that learned the associations generalizes to novel
 second-hop phrasings cosine can't bridge*. No arm clears the absolute bar (HIT@1 > 0.80). Query

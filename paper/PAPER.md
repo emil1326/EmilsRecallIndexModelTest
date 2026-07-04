@@ -336,6 +336,24 @@ dot products). So the router's multiplier is **not a constant** — it scales wi
 672 notes, ~10× worse per decade of growth. This is the compute face of the same effect Pradeep et al.
 (2023) report — generative retrieval degrades at scale, and a tiny corpus is its favorable regime (§8).
 
+**Per-query complexity** in **N** (notes) and **L** (query length), counting the *model forward pass* as
+the expensive unit:
+
+| Arm | model forwards / query | scoring the N notes | query-length term | total |
+|---|---|---|---|---|
+| A — embedding | **O(1)** (encode query once) | O(N·d) dot products (cheap) | O(L) encode, +O(L²) attention | **O(L + N)** |
+| B — router | **O(N)** (one LM forward per slug) | — (the forwards *are* the scoring) | O(L) per forward | **O(N·L)** |
+| D — char-CNN | **O(1)** (one conv forward) | O(N·c) — one head matmul | **O(L)** — convolution, *no* attention | **O(L + N)** |
+
+The line that matters: **A and D call the model O(1) times per query; the router calls it O(N) times** —
+once per note. All three have an O(N) term, but for A and D it is a cheap tail (dot products / a single
+672-way matmul), whereas for the router the O(N) *is* N full language-model forwards — the same N, ~10³–10⁴×
+heavier per unit. Two corollaries: (i) in query length the char-CNN is **O(L)** (convolutions), while the
+transformer arms carry an **O(L²)** attention term (negligible at these lengths, but asymptotically the
+char-CNN is lighter in L too); (ii) the baseline's O(N) exact cosine can be dropped to ~**O(log N)** with an
+ANN index (unnecessary at N=672), while the char-CNN head and the router's per-slug scoring are inherently
+O(N) in the note count.
+
 **The cost–accuracy frontier.** On associative recall the three cheap-to-dear points are: baseline 0.579
 (6.6 GFLOP) → **char-CNN 0.643 at 0.24 GFLOP** → router 0.877 at 20 TFLOP. So the char-CNN **Pareto-
 dominates the embedding baseline** — it is *both* cheaper (25× fewer FLOPs, 8× lower latency) *and* better
