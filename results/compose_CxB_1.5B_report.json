@@ -1,0 +1,9 @@
+{
+  "arm": "CxB_1.5B",
+  "queries": 108,
+  "avg_subqueries": 3.15,
+  "decomposer_topic_recall": 0.9861,
+  "per_sub": 10,
+  "fusion": "rrf",
+  "rrf_c": 10
+}

@@ -250,25 +250,41 @@ can never emit an id that isn't a real note.
 
 ### 5.3 Arm C — decomposition × {A, B} (multi-answer coverage)
 
-| Arm | cov@1 | cov@4 | cov@6 | cov@10 | decomposer topic-recall |
-|---|---|---|---|---|---|
-| **A** (no decomposition) | 0.173 | 0.508 | 0.601 | **0.677** | — |
-| **C×A** (decompose → e5+BM25 → union) | 0.148 | 0.434 | 0.509 | 0.580 | **0.977** |
-| C×B | *not run — see below* | | | | |
+All rows use the **same 108 multi-queries** and the same fusion (RRF, `rrf_c=10`) fixed **a priori** — no
+fusion hyperparameter is tuned on this test set (the baseline's own dense/BM25 weight is tuned on *train*).
 
-C×B (decompose → route each sub-query through the router → union) was **not run**: it cannot plausibly
-clear the bar. Arm B's *best* standalone multi-answer coverage@10 (0.579 at 1.5B) is still below Arm A's
-(0.677), and C×A shows decomposition *lowers* coverage on this corpus — so composing the weaker
-retriever behind the harmful decomposer has no path to a win. Running it would only spend GPU to
-confirm a foregone negative. (Multi-answer is the one axis where the router does not beat the baseline,
-so it is also the one axis where a router-based composition is least promising.)
+| config | cov@1 | cov@4 | cov@6 | cov@10 |
+|---|---|---|---|---|
+| **A** — holistic baseline (no decomposition) | 0.173 | 0.508 | 0.601 | **0.677** |
+| C×A — decompose → e5+BM25 → RRF | 0.127 | 0.384 | 0.480 | 0.598 |
+| C×B — decompose → router 1.5B → RRF | 0.122 | 0.309 | 0.409 | 0.562 |
+| baseline ⊕ C×B — complementary RRF | 0.175 | 0.489 | 0.582 | 0.700 |
 
-**Decomposition did not help.** On matched footing (same 108 multi-queries, same current baseline
-retriever), C×A coverage@10 (0.580) is *well below* running the holistic query straight through the
-baseline (0.677) — a ~0.10 drop — even though the decomposer's topic-recall is excellent (0.977 — it
-rarely misses a sub-topic). The multilingual e5 baseline already handles the multi-topic query well;
-splitting it into ~3.15 sub-queries and round-robin-unioning the top hits added noise rather than
-coverage. A clean negative for decomposition on this corpus.
+**Pure decomposition loses at every retriever — and the router is the *worst*.** C×A (0.598) and C×B
+(0.562) both fall well short of running the holistic query straight through the baseline (0.677).
+Counter-intuitively C×B < C×A even though the router is the *stronger single-answer* retriever (H1): the
+router is a **sharp single-best ranker** (trained to emit *the* slug), so each sub-query's top-k has little
+diversity — poor for a union — whereas the softer embedding distribution surfaces more of each cluster per
+sub-query. So the router's precision is the wrong tool for coverage.
+
+**The structural reason is a cardinality ceiling** (retriever-independent): gold sets average **4.75**
+members but the decomposer emits only **3.15** sub-queries, and **94 % of queries have more gold members
+than sub-queries**. Splitting 10 output slots across fewer sub-queries than there are answers dilutes
+coverage no matter how precise each sub-query's retrieval is. The decomposer itself surfaces the right
+topic clusters (≈0.98), so the miss is the **slot-splitting + union step**, not the decomposition.
+
+**The one path with upside — complementary fusion — also comes up empty.** Since the holistic baseline
+already wins, the live question is whether the router's decomposed signal *adds on top*: RRF-fuse the
+holistic baseline's top-k **⊕** the C×B union. It does not, on a paired bootstrap (per-query differences vs
+the baseline): cov@10 **+0.023** (CI [−0.007, +0.054]), cov@6 **−0.020** (CI [−0.056, +0.015]), cov@4
+**−0.019** (CI [−0.052, +0.013]) — **none significant**, and the small @10 gain is *traded for* shallow-k
+loss, so the fusion merely reshuffles depth without a real net gain.
+
+**Verdict — a clean, now empirically complete negative.** Decomposition does not improve multi-answer
+coverage on this corpus: not pure (C×A and C×B both lose), not with the stronger router, not via
+complementary fusion (no significant gain at any k). The embedding baseline's holistic query is the best
+multi-answer approach here, and the cardinality ceiling says why. (C×B is now *run and measured* — 340
+router inferences over the decomposer's sub-queries — not argued.)
 
 ### 5.4 Arm D — tiny from-scratch character-level CNN
 
@@ -411,9 +427,13 @@ arm clears the bar: associative HIT@1 reaches only 0.515.
 - **Absolute bar — still unmet by every arm.** Beating the bar-setter ≠ reaching the north-star: the best
   associative HIT@1 is 0.515 (bar 0.80) and HIT@10 0.893 (bar 0.999), both at 3B. The relative win is real;
   the precision target is not yet in range (§6).
-- **Arm C — decomposition does NOT lift coverage.** C×A coverage@10 (0.580) is *below* the holistic
-  baseline (0.677) despite a 0.977 decomposer topic-recall: on a strong multilingual retriever, splitting
-  a multi-topic query and round-robin-unioning the sub-results adds noise rather than coverage.
+- **Arm C — decomposition does NOT lift coverage, exhaustively tested.** Both pure compositions lose to
+  the holistic baseline (0.677): C×A 0.598, and C×B 0.562 — the router is *worse* than the embedding
+  baseline for a union, because a sharp single-best ranker gives poor per-sub-query diversity. The
+  structural cause is a cardinality ceiling (94 % of queries have more gold members than sub-queries). Even
+  the one path with upside — RRF-fusing the router's decomposed signal *on top of* the holistic baseline —
+  gives no significant coverage change at any k (cov@10 +0.023, CI [−0.007, +0.054]). A clean negative,
+  now measured rather than argued (§5.3).
 
 ## 8. Related work
 
@@ -511,8 +531,11 @@ What the measured numbers already imply: the embedding baseline is a **strong, c
 real vault — one ANN query, no per-query generation, and it sets a real bar (symptom HIT@1 0.40,
 associative HIT@10 0.58, coverage@10 0.68) that leaves clear headroom on exactly the hard cases
 (symptom-vocabulary lookup, two-hop association, multi-answer coverage). **Query decomposition is not
-worth adopting here** — it *lowered* coverage (0.677 → 0.580) on top of a strong multilingual retriever
-despite a 0.977 topic-recall, because splitting + unioning adds noise the holistic query did not have.
+worth adopting here** — it *lowered* coverage (holistic 0.677 → C×A 0.598, C×B 0.562), routing the
+sub-queries through the stronger router made it *worse* not better (a sharp ranker unions poorly), and even
+fusing the decomposed signal on top of the baseline gave no significant gain — all against a 0.98
+decomposer topic-recall. The bottleneck is structural (more gold members than sub-queries), not the
+splitter, so decomposition adds noise the holistic query did not have (§5.3).
 
 And a generative router **earns a place at 1.5B — as a re-ranker on the associative slice, not a
 replacement.** The 0.5B router is too small to win (it loses symptom and multi-answer, ties associative),

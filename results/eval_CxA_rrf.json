@@ -1,0 +1,43 @@
+{
+  "arm": "C",
+  "label": "CxA_rrf",
+  "preds": "data/preds_cxA_rrf.jsonl",
+  "n_queries": 108,
+  "overall_single": {
+    "n": 0,
+    "n_single": 0,
+    "n_multi": 0,
+    "distance_to_bar": {}
+  },
+  "multi_answer": {
+    "n": 108,
+    "n_single": 0,
+    "n_multi": 108,
+    "coverage@1": 0.1265,
+    "hit@1_any": 0.5926,
+    "coverage@4": 0.3841,
+    "hit@4_any": 0.9259,
+    "coverage@6": 0.4802,
+    "hit@6_any": 0.9352,
+    "coverage@10": 0.5978,
+    "hit@10_any": 0.9537,
+    "distance_to_bar": {
+      "coverage@10_gap": 0.4012,
+      "clears_coverage_bar": false
+    }
+  },
+  "novel_phrasing": {
+    "n": 0,
+    "n_single": 0,
+    "n_multi": 0,
+    "distance_to_bar": {}
+  },
+  "by_kind": {},
+  "invalid_slug_rate": 0.0,
+  "ci95": {
+    "coverage@10": [
+      0.5435,
+      0.6503
+    ]
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "rows": {
+    "A — holistic baseline": {
+      "1": 0.173,
+      "4": 0.5076,
+      "6": 0.6014,
+      "10": 0.6775
+    },
+    "C×A (decompose→e5+BM25→RRF)": {
+      "1": 0.1265,
+      "4": 0.3841,
+      "6": 0.4802,
+      "10": 0.5978
+    },
+    "C×B (decompose→router1.5B→RRF)": {
+      "1": 0.1221,
+      "4": 0.3094,
+      "6": 0.4091,
+      "10": 0.5625
+    },
+    "baseline ⊕ C×A (complementary RRF)": {
+      "1": 0.177,
+      "4": 0.4778,
+      "6": 0.5631,
+      "10": 0.6778
+    },
+    "baseline ⊕ C×B (complementary RRF)": {
+      "1": 0.1747,
+      "4": 0.4887,
+      "6": 0.5815,
+      "10": 0.7003
+    }
+  },
+  "cardinality": {
+    "gold_mean": 4.75,
+    "gold_max": 6,
+    "nsub_mean": 3.15,
+    "strained_frac": 0.935
+  },
+  "fusion": {
+    "rrf_c": 10,
+    "note": "params fixed a priori, not tuned on test set"
+  }
+}

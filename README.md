@@ -76,9 +76,16 @@ char-CNN is also **O(L)** in query length (convolutions, no O(L²) attention). D
 
 The comparison is deliberately asymmetric (the router is trained on the corpus link graph, the baseline
 is zero-shot on it) — so the win means *a router that learned the associations generalizes to novel
-second-hop phrasings cosine can't bridge*. No arm clears the absolute bar (HIT@1 > 0.80). Query
-decomposition (Arm C) *lowered* coverage (0.677 → 0.580). Full per-*k* tables, paired CIs, the Arm D
-char-CNN, and the verdict are in [`paper/PAPER.md`](paper/PAPER.md).
+second-hop phrasings cosine can't bridge*. No arm clears the absolute bar (HIT@1 > 0.80).
+
+**Query decomposition (Arm C) does not help — exhaustively tested.** It *lowered* coverage@10 at every
+retriever (holistic **0.677** → C×A **0.598** → C×B **0.562**); routing the sub-queries through the
+*stronger* router made it **worse** (a sharp single-best ranker unions poorly), and even RRF-fusing the
+decomposed signal *on top of* the baseline gave **no significant gain** (cov@10 +0.023, CI [−0.007,+0.054]).
+The cause is structural — a **cardinality ceiling**: 94% of queries have more gold members than sub-queries,
+so splitting the output slots dilutes coverage. A clean negative, now measured (C×B run) not argued.
+
+Full per-*k* tables, paired CIs, the Arm D char-CNN, and the verdict are in [`paper/PAPER.md`](paper/PAPER.md).
 
 ## Why the evaluation is trustworthy
 
