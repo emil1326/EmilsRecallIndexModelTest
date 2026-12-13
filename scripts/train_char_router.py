@@ -1,7 +1,7 @@
 """Arm D — tiny FROM-SCRATCH character-level router (classifier), Emil's idea.
 
-Query -> chars (a-z + space, accents stripped, lowercased, <=256) -> a small Transformer
-encoder -> masked mean-pool -> softmax over the 672 memory indices. No 152k-vocab loss (so no
+Query -> chars (a-z + space, accents stripped, lowercased, <=192) -> parallel 1-D convolutions ->
+global max-pool -> softmax over the 672 memory indices. No 152k-vocab loss (so no
 DirectML OOM), no pretraining, trains on CPU in minutes. invalid-slug rate 0 by construction
 (the classes ARE the slugs). This isolates the question: does the router's associative win come
 from the ROUTING FORMULATION, or from the base model's PRETRAINED franglais semantics? A
@@ -9,11 +9,15 @@ from-scratch net has no pretraining, so its associative score is the answer.
 
 Size is a knob to trace the from-scratch scaling curve (does bigger help assoc, or just overfit?).
 
-Usage:
-  python scripts/train_char_router.py --size 2M  --device cpu   # ~2M params, CPU, minutes
-  python scripts/train_char_router.py --size 15M --device cpu
-  python scripts/train_char_router.py --size 50M --device dml   # GPU (no 152k loss -> trivial mem)
-Then: python scripts/eval.py --preds data/preds_char_2M.jsonl --arm D --label char_2M --out results/eval_char_2M.json
+The learning rate warms up, then decays linearly to 0 over --epochs. Every run therefore goes through
+the WHOLE schedule and keeps the checkpoint with the best validation HIT@10. Stopping early on a patience
+counter can cut a run while the rate is still high: that is what happened to the July 2026 8M run, which
+stopped at epoch 45 of 150 with a best checkpoint from epoch 6. --patience N brings that behaviour back.
+
+Usage (CPU; sizes from 8M up have hard-rebooted the machine on DirectML):
+  python scripts/train_char_router.py --size 2M --seed 42 --threads 4
+Writes data/preds_char_<size>_s<seed>.jsonl and results/char_train_<size>_s<seed>.json. Then:
+  python scripts/eval.py --preds data/preds_char_2M_s42.jsonl --arm D --label char_cnn_2M_s42 --out results/eval_char_cnn_2M_s42.json
 """
 import argparse
 import json
@@ -85,9 +89,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--size", default="2M", choices=list(SIZES.keys()))
     ap.add_argument("--device", default="cpu")
-    ap.add_argument("--epochs", type=int, default=150, help="MAX epochs (safety cap; early stopping usually stops ~80-100)")
-    ap.add_argument("--patience", type=int, default=15, help="stop after N epochs with no MEANINGFUL val-HIT@10 gain")
-    ap.add_argument("--min-delta", type=float, default=0.003, help="a val-HIT@10 gain smaller than this doesn't count as improvement (stops at diminishing returns, not every 0.0001 tick)")
+    ap.add_argument("--epochs", type=int, default=150, help="length of the run AND of the learning-rate schedule")
+    ap.add_argument("--patience", type=int, default=0, help="0 = run the whole schedule; N = stop after N epochs with no val-HIT@10 gain")
+    ap.add_argument("--min-delta", type=float, default=0.0, help="a val-HIT@10 gain must exceed this to replace the best checkpoint")
     ap.add_argument("--min-epochs", type=int, default=30, help="grace period — never early-stop before this (the model is slow to start; the flat early phase must not eat the patience budget)")
     ap.add_argument("--val-frac", type=float, default=0.1, help="fraction of train held out for early-stopping")
     ap.add_argument("--batch", type=int, default=64)
@@ -95,9 +99,12 @@ def main():
     ap.add_argument("--opt", default="adamw", choices=["adamw", "nolerp"],
                     help="adamw = torch (correct everywhere; on DML the lerp op falls back to CPU); "
                          "nolerp = all-GPU AdamW but DML's on-GPU optimizer numerics converge WORSE (see below)")
-    ap.add_argument("--topk", type=int, default=10)
+    ap.add_argument("--topk", type=int, default=20, help="20 like the baseline: scoring removes the source note, so 10 would leave only 9")
+    ap.add_argument("--seed", type=int, default=42, help="initialisation, batch order and dropout; the validation split never changes")
+    ap.add_argument("--threads", type=int, default=0, help="CPU threads (0 = all)")
     args = ap.parse_args()
-    common.set_seed()
+    common.set_seed(args.seed)
+    tag = f"{args.size}_s{args.seed}"
 
     import os
     import torch
@@ -107,7 +114,7 @@ def main():
         import torch_directml
         dev = torch_directml.device()
     elif dev == "cpu":
-        torch.set_num_threads(os.cpu_count() or 4)   # use all cores for CPU training
+        torch.set_num_threads(args.threads or os.cpu_count() or 4)
 
     slugs = (common.path("data_dir") / "slugs.txt").read_text(encoding="utf-8").split()
     slug2idx = {s: i for i, s in enumerate(slugs)}
@@ -181,7 +188,8 @@ def main():
         return hit / max(1, n)
 
     t0 = time.time()
-    gen = torch.Generator().manual_seed(1)
+    gen = torch.Generator().manual_seed(args.seed)
+    curve = []
     best_val, best_state, best_ep, since = -1.0, None, 0, 0
     for ep in range(args.epochs):
         model.train()
@@ -193,7 +201,7 @@ def main():
             opt.zero_grad(); loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)   # stability (stops divergence)
             opt.step(); sched.step()
-        vh = val_hit10()
+        vh = val_hit10(); curve.append(round(vh, 4))
         improved = vh > best_val + args.min_delta
         if improved:                                              # always track the best (maximize)
             best_val, best_ep = vh, ep + 1
@@ -206,7 +214,7 @@ def main():
             since += 1
         if (ep + 1) % 5 == 0 or ep == 0:
             print(f"  epoch {ep+1} val_hit@10={vh:.3f} (best {best_val:.3f}@{best_ep}, patience {since}/{args.patience}, {time.time()-t0:.0f}s)", flush=True)
-        if since >= args.patience:
+        if args.patience and since >= args.patience:
             print(f"  EARLY STOP @ epoch {ep+1} — best val_hit@10 {best_val:.3f} @ epoch {best_ep}", flush=True)
             break
     if best_state is not None:                                    # restore the best (not the last) weights
@@ -215,7 +223,7 @@ def main():
 
     # --- inference on held-out (single) + multigold (multi) ---
     model.eval()
-    out = common.path("data_dir") / f"preds_char_{args.size}.jsonl"
+    out = common.path("data_dir") / f"preds_char_{tag}.jsonl"
     items = [("single", p) for p in common.read_jsonl(common.path("data_dir") / "heldout.jsonl")]
     mg = common.path("data_dir") / "multigold.jsonl"
     if mg.exists():
@@ -237,7 +245,10 @@ def main():
             recs.append({"query": p["query"], "kind": "multi", "gold": p["slugs"], "ranked": rank(p["query"])})
     common.write_jsonl(out, recs)
     print(f"-> {out} ({len(recs)} preds, {n_params/1e6:.1f}M params, {(time.time()-t0)/60:.1f} min)", flush=True)
-    print(f"Now: python scripts/eval.py --preds {out} --arm D --label char_{args.size} --out results/eval_char_{args.size}.json", flush=True)
+    meta = {"size": args.size, "seed": args.seed, "params": n_params, "epochs": args.epochs, "epochs_run": len(curve),
+            "patience": args.patience, "lr": args.lr, "batch": args.batch, "device": str(args.device), "torch": torch.__version__,
+            "best_epoch": best_ep, "best_val_hit@10": round(best_val, 4), "minutes": round((time.time()-t0)/60, 1), "val_hit@10_curve": curve}
+    (common.path("results_dir") / f"char_train_{tag}.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
 
 
 if __name__ == "__main__":
