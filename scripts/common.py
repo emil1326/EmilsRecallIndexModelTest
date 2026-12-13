@@ -1,8 +1,8 @@
 """Shared utilities: config, HF-cache redirect, seeding, slug helpers, Ollama client.
 
-IMPORTANT: importing this module sets HF_HOME/HF_HUB_CACHE to a folder on F:
-*before* transformers/sentence-transformers get a chance to read them. C: only has
-~32 GB free; e5 + 0.5-3B base models would blow it. So always `import common` first.
+IMPORTANT: importing this module sets HF_HOME/HF_HUB_CACHE to the repo's .cache/
+*before* transformers/sentence-transformers get a chance to read them, so e5 and the
+0.5-3B base models don't fill the system drive. So always `import common` first.
 """
 import os
 import re
