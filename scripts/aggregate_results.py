@@ -1,7 +1,9 @@
 """Aggregate every arm's eval output into the canonical results/results.json:
-arm (A / B-size / CxA / CxB-size) x metric (HIT/coverage@{1,4,6,10}, MRR) x pair-kind
+arm (A / B-size / CxA / CxB-size / D-size) x metric (HIT/coverage@{1,4,6,10}, MRR) x pair-kind
 (title/summary/assoc) x subset (single / multi / novel-phrasing), plus corpus stats,
-split guarantees, environment, and the computed H1/H2/Arm-C verdicts.
+split guarantees, environment, and the computed H1/H2/Arm-C/Arm-D verdicts.
+
+Eval files marked .SPURIOUS or .UNRELIABLE are listed under "excluded" and never reach the metrics.
 
 Robust to arms not yet run (emits a partial file). Run after each arm's eval; re-run to
 refresh. Reads results/eval_*.json (written by eval.py --out) + the *_report.json files.
@@ -62,8 +64,11 @@ def load(name):
 
 def main():
     # --- collect eval reports (arm label -> report) ---
-    arms = {}
+    arms, excluded = {}, []
     for f in sorted(glob.glob(str(RES / "eval_*.json"))):
+        if any(t in Path(f).name for t in (".SPURIOUS", ".UNRELIABLE")):
+            excluded.append(Path(f).name)
+            continue
         r = json.loads(Path(f).read_text(encoding="utf-8"))
         label = r.get("label") or Path(f).stem.replace("eval_", "")
         arms[label] = r
@@ -78,6 +83,8 @@ def main():
         "decompose": load("decompose_report.json"),
         "directml_env": load("directml_env.json"),
         "bar": BAR,
+        "arm_c_analysis": load("arm_c_analysis.json"),
+        "excluded": excluded,
         "arms": {},
     }
 
@@ -141,6 +148,23 @@ def main():
         cls = [l for l in arms if l.startswith(cx)]
         if cls:
             verdict[f"{cx}_multi_cov@10"] = {l: multi_cov10(l) for l in cls}
+
+    # Arm D vs the baseline, paired. A predictions file can have been overwritten by a later run of the
+    # same size, so a test is only reported when the file still reproduces the eval it is quoted with.
+    dpaired = {}
+    for l, rep in arms.items():
+        if rep.get("arm") != "D":
+            continue
+        pf = DATA / Path(rep["preds"].replace("\\", "/")).name
+        recs = [x for x in common.read_jsonl(pf) if x["kind"] == "assoc"] if pf.exists() else []
+        h10 = sum(_hit(x["gold"], x["ranked"], 10, x.get("source"), "assoc") for x in recs) / max(1, len(recs))
+        if not recs or abs(h10 - assoc_hit10(l)) > 1e-3:
+            dpaired[l] = "predictions overwritten by a later run"
+            continue
+        dpaired[l] = {f"{kind}_hit@{k}": paired_bootstrap("preds_baseline.jsonl", pf.name, kind, k)
+                      for kind in ("symptom", "assoc") for k in (1, 10)}
+    if dpaired:
+        verdict["arm_d_paired_vs_baseline"] = dpaired
 
     out["verdict"] = verdict
 

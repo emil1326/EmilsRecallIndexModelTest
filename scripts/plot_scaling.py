@@ -1,7 +1,7 @@
 """Render the Arm D char-CNN scaling curve (associative HIT@10 vs params) as a standalone SVG —
-no matplotlib. Reads results/eval_char_cnn_*_es.json (converged / early-stopped) and the
-eval_char_cnn_*.json (@50-epoch fixed-budget) points, draws them against the baseline and Qwen
-reference lines. Re-run any time to refresh as more sizes finish.
+no matplotlib. Draws the 150-epoch runs and the 50-epoch runs against the baseline and Qwen
+reference lines. 150 epochs: every results/eval_char_cnn_<size>_s<seed>.json as a small dot with the
+mean as the large one; while a size has no seeded run, its July 2026 run (eval_char_cnn_<size>_es.json). Re-run any time to refresh as more sizes finish.
 
 Usage: python scripts/plot_scaling.py  ->  paper/arm_d_scaling.svg
 """
@@ -60,8 +60,20 @@ def dots(pts, color, label=True):
     return "".join(s)
 
 
-conv = collect("_es")
-fixed = collect("")     # @50-epoch (non-_es) — these are undertrained refs
+def seeded(sz):
+    return [v for v in (assoc_h10(f) for f in sorted(RES.glob(f"eval_char_cnn_{sz}_s[0-9]*.json"))) if v is not None]
+
+
+old = {sz: (p, v, sz) for p, v, sz in collect("_es")}
+conv, single_runs = [], []
+for sz, p in PARAMS_M.items():
+    vs = seeded(sz)
+    if vs:
+        conv.append((p, sum(vs) / len(vs), sz))
+        single_runs += [(p, v, sz) for v in vs]
+    elif sz in old:
+        conv.append(old[sz])
+fixed = collect("")     # 50-epoch runs
 svg = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" font-family="system-ui,sans-serif">']
 svg.append(f'<rect width="{W}" height="{H}" fill="white"/>')
 # axes
@@ -93,21 +105,22 @@ svg.append(polyline(fixed, "#9aa0ff", dash="5 4", width=2))
 svg.append(dots(fixed, "#7a82e0", label=False))
 svg.append(polyline(conv, "#1f4fd6", width=2.8))
 svg.append(dots(conv, "#1f4fd6"))
+for p, v, _ in single_runs:
+    svg.append(f'<circle cx="{px(p):.1f}" cy="{py(v):.1f}" r="2.2" fill="none" stroke="#1f4fd6"/>')
 # labels + title + legend
 svg.append(f'<text x="{(W)/2:.0f}" y="20" font-size="15" font-weight="600" fill="#111" text-anchor="middle">'
            f'Arm D — from-scratch char-CNN: associative HIT@10 vs. size</text>')
 svg.append(f'<text x="{(W)/2:.0f}" y="36" font-size="11" fill="#555" text-anchor="middle">'
-           f'no pretraining, yet it beats the embedding baseline — the associative win is the routing '
-           f'formulation, not pretrained semantics</text>')
+           f'no pretraining, yet above the embedding baseline from 1.3M parameters (training budgets differ)</text>')
 svg.append(f'<text x="{(W)/2:.0f}" y="{H-8}" font-size="12" fill="#333" text-anchor="middle">parameters (log scale)</text>')
 svg.append(f'<text x="16" y="{H/2:.0f}" font-size="12" fill="#333" text-anchor="middle" '
            f'transform="rotate(-90 16 {H/2:.0f})">associative HIT@10</text>')
-svg.append(f'<circle cx="{L+12}" cy="{T+2}" r="4.5" fill="#1f4fd6"/><text x="{L+22}" y="{T+6}" font-size="11" fill="#333">converged (early-stopped)</text>')
-svg.append(f'<circle cx="{L+12}" cy="{T+20}" r="4.5" fill="#7a82e0"/><text x="{L+22}" y="{T+24}" font-size="11" fill="#333">@50 ep (fixed budget, undertrained)</text>')
+svg.append(f'<circle cx="{L+12}" cy="{T+2}" r="4.5" fill="#1f4fd6"/><text x="{L+22}" y="{T+6}" font-size="11" fill="#333">150 epochs</text>')
+svg.append(f'<circle cx="{L+12}" cy="{T+20}" r="4.5" fill="#7a82e0"/><text x="{L+22}" y="{T+24}" font-size="11" fill="#333">50 epochs</text>')
 svg.append("</svg>")
 
 out = ROOT / "paper" / "arm_d_scaling.svg"
 out.write_text("\n".join(svg), encoding="utf-8")
 print(f"-> {out}")
-print(f"  converged points: {[(s, round(v,3)) for _, v, s in conv]}")
-print(f"  @50ep points:     {[(s, round(v,3)) for _, v, s in fixed]}")
+print(f"  150-epoch points: {[(s, round(v,3)) for _, v, s in conv]}")
+print(f"  50-epoch points:  {[(s, round(v,3)) for _, v, s in fixed]}")
