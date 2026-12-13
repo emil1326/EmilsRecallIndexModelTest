@@ -31,3 +31,6 @@ corpus/qgen/
 
 # transient GPU run logs (regenerable)
 results/*.log
+
+# stale duplicate: this eval re-scored the 50-epoch 16M predictions after the 16M run died (PAPER §5.4)
+results/*.SPURIOUS.json
