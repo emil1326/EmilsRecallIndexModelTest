@@ -23,7 +23,7 @@ match, no memorization shortcut). A negative result is a valid result here — t
 | **A — Embedding baseline** | `multilingual-e5-small` dense + BM25, cosine → top-k slugs. No training. The bar to beat. | CPU |
 | **B — Generative router (DSI)** | LoRA-fine-tune a small LM to emit the note **slug** from a query; the *weights become the index*. Inference ranks every valid slug by likelihood — **0 hallucinated ids** by construction. | AMD RX 9070 XT via DirectML |
 | **C — Query decomposition** | Split a multi-answer query into _K_ single-target sub-queries, retrieve each via A or B, union → coverage. Composes with A or B. | local LLM + A/B |
-| **D — From-scratch char-CNN (control)** | A tiny character-level CNN (~1–19M params, **no pretraining**) trained on the same query→slug pairs. Isolates whether the associative win is the *routing formulation* or the base model's pretrained semantics. | CPU (minutes) |
+| **D — From-scratch char-CNN (control)** | A tiny character-level CNN (0.5–10M params, **no pretraining**) trained on the same query→slug pairs. Isolates whether the associative win is the *routing formulation* or the base model's pretrained semantics. | CPU (minutes) |
 
 ## Results
 
@@ -47,19 +47,20 @@ HIT@10, while **still losing multi-answer coverage** (0.579 vs 0.677). So **H1 i
 then split: the **associative** advantage **flattens** — 3B adds *no significant gain* (paired HIT@1
 +0.016, 95% CI [−0.037, +0.075]; HIT@10 +0.016, [−0.019, +0.051]) — while **symptom keeps climbing**
 (HIT@1 +0.092, [+0.050, +0.133]). Associative recall is a **formulation** win (learning the link graph,
-which a mid-size model captures — a from-scratch char-CNN, Arm D, even wins it); symptom is a **capacity**
+which a mid-size model captures — a from-scratch char-CNN, Arm D, beats the baseline on it too); symptom is a **capacity**
 win that keeps paying for scale. See [`paper/router_scaling.svg`](paper/router_scaling.svg).
 
-**Arm D nails it down.** A **from-scratch character-level CNN with zero pretraining** also beats the
-embedding baseline on associative recall (converged **1.3M-param** model: HIT@10 **0.643** vs 0.579) and
-scales cleanly with size ([`paper/arm_d_scaling.svg`](paper/arm_d_scaling.svg)) — so the associative
-advantage really is the **routing formulation** (learning
-the link graph), not pretrained semantics. Only *symptom* recall stays weak from scratch (it needs the
-pretrained model). This points to a fully local, laptop-CPU deployment ([`paper/PAPER.md`](paper/PAPER.md) §12).
+**Arm D backs this up.** A **from-scratch character-level CNN with zero pretraining** also beats the
+embedding baseline on associative recall: barely at **1.3M params** (HIT@10 **0.643** vs 0.579, paired 95% CI
+[+0.003, +0.120]), clearly at **10.1M** (**0.723**, [+0.085, +0.200]). So a good part of the associative
+advantage is the **routing formulation** (learning the link graph), not pretrained semantics. *Symptom* and
+multi-answer recall stay weak from scratch though. One honest catch: that's one run per size, and I had
+called some of them "converged" when they weren't shown to be. Longer runs with several seeds are in progress
+([`paper/arm_d_scaling.svg`](paper/arm_d_scaling.svg), §5.4). This points to a fully local, laptop-CPU deployment ([`paper/PAPER.md`](paper/PAPER.md) §12).
 
 **And it's the cheapest arm by far.** Cost per query (FLOPs = hardware-independent; latency = same CPU):
-the char-CNN *Pareto-dominates* the baseline — **~25× fewer FLOPs and ~8× lower latency (2 ms/query)** *and*
-better associative recall — while the 0.5–3B router pays a **~3,000–6,000× compute premium** (it does one
+on associative queries the char-CNN beats the baseline with **~25× fewer FLOPs and ~8× lower latency
+(2 ms/query)**, while the 0.5–3B router pays a **~3,000–6,000× compute premium** (it does one
 forward pass **per note**, O(N), so the multiplier grows with the corpus) for its top-end recall.
 
 | arm (assoc HIT@10) | FLOPs/query | latency (CPU) |
@@ -129,6 +130,12 @@ python scripts/build_multigold.py
 # Arm A baseline + eval
 python scripts/baseline_embed.py
 python scripts/eval.py --preds data/preds_baseline.jsonl --arm A --label e5+bm25
+
+# Arm D char-CNN, CPU only: <threads> then <size:seed> jobs. Finished runs are skipped.
+bash scripts/run_char_seeds.sh 4 0.5M:42 2M:42
+
+# refresh the combined metrics once the evals exist
+python scripts/aggregate_results.py
 
 # Arm B (separate DirectML venv) — single GPU consumer, VRAM-guarded
 py -3.10 -m venv .venv-dml && .venv-dml/Scripts/python -m pip install -r requirements-directml.txt
