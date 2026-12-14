@@ -11,8 +11,13 @@ Size is a knob to trace the from-scratch scaling curve (does bigger help assoc, 
 
 The learning rate warms up, then decays linearly to 0 over --epochs. Every run therefore goes through
 the WHOLE schedule and keeps the checkpoint with the best validation HIT@10. Stopping early on a patience
-counter can cut a run while the rate is still high: that is what happened to the July 2026 8M run, which
-stopped at epoch 45 of 150 with a best checkpoint from epoch 6. --patience N brings that behaviour back.
+counter can cut a run while the rate is still high. --patience N brings that behaviour back.
+
+GRADIENT BUG, fixed 2026-12-14. The max-pool used Tensor.amax, whose backward pass is wrong on DirectML
+(torch-directml returned 0 for the gradients this model produces). So all runs made on the GPU in July
+2026 left the embedding and the convolutions at their random initial values and only trained the last layer.
+CPU runs were never affected. --freeze-features does the same thing on purpose, on any device: random
+convolutional features and a trained linear head. Its outputs are tagged <size>_frozen_s<seed>.
 
 Usage (CPU; sizes from 8M up have hard-rebooted the machine on DirectML):
   python scripts/train_char_router.py --size 2M --seed 42 --threads 4
@@ -77,10 +82,14 @@ def build_model(size, n_classes):
             self.drop = nn.Dropout(0.15)
             self.head = nn.Linear(ch * len(kernels), n_classes)
 
-        def forward(self, ids):
+        def features(self, ids):
             x = self.emb(ids).transpose(1, 2)                       # [B, d, L]
-            feats = [F.relu(conv(x)).amax(dim=2) for conv in self.convs]  # each [B, ch] (global max-pool)
-            return self.head(self.drop(torch.cat(feats, dim=1)))
+            # global max-pool, each [B, ch]. NOT .amax(dim=2): its gradient is wrong on DirectML (see top)
+            feats = [F.relu(conv(x)).max(dim=2).values for conv in self.convs]
+            return torch.cat(feats, dim=1)
+
+        def forward(self, ids):
+            return self.head(self.drop(self.features(ids)))
 
     return CharCNN()
 
@@ -102,9 +111,10 @@ def main():
     ap.add_argument("--topk", type=int, default=20, help="20 like the baseline: scoring removes the source note, so 10 would leave only 9")
     ap.add_argument("--seed", type=int, default=42, help="initialisation, batch order and dropout; the validation split never changes")
     ap.add_argument("--threads", type=int, default=0, help="CPU threads (0 = all)")
+    ap.add_argument("--freeze-features", action="store_true", help="keep embedding + convolutions at their random init, train only the linear head")
     args = ap.parse_args()
     common.set_seed(args.seed)
-    tag = f"{args.size}_s{args.seed}"
+    tag = f"{args.size}{'_frozen' if args.freeze_features else ''}_s{args.seed}"
 
     import os
     import torch
@@ -166,8 +176,18 @@ def main():
                     denom = (v_.sqrt() / (bc2 ** 0.5)).add_(grp["eps"])
                     p.addcdiv_(m_, denom, value=-grp["lr"] / bc1)
 
-    opt = (torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
-           if args.opt == "adamw" else AdamWNoLerp(model.parameters(), lr=args.lr, weight_decay=0.01))
+    net = model                                                   # what the training loop runs on its inputs
+    if args.freeze_features:                                      # features never change: compute them once
+        for n, p in model.named_parameters():
+            p.requires_grad_(n.startswith("head."))
+        model.eval()
+        with torch.no_grad():
+            Xtr, Xval = (torch.cat([model.features(x[i:i + 256].to(dev)).cpu() for i in range(0, len(x), 256)])
+                         for x in (Xtr, Xval))
+        net = lambda f: model.head(model.drop(f))
+    params = [p for p in model.parameters() if p.requires_grad]
+    opt = (torch.optim.AdamW(params, lr=args.lr, weight_decay=0.01)
+           if args.opt == "adamw" else AdamWNoLerp(params, lr=args.lr, weight_decay=0.01))
     steps = math.ceil(len(tr_i) / args.batch) * args.epochs
     warm = int(0.05 * steps)
     sched = torch.optim.lr_scheduler.LambdaLR(
@@ -182,7 +202,7 @@ def main():
         with torch.no_grad():
             for i in range(0, len(val_i), args.batch):
                 xb, yb = Xval[i:i + args.batch].to(dev), Yval[i:i + args.batch]
-                top = model(xb).topk(10, dim=1).indices.to("cpu")     # [B,10]
+                top = net(xb).topk(10, dim=1).indices.to("cpu")     # [B,10]
                 hit += (top == yb.unsqueeze(1)).any(dim=1).sum().item(); n += len(yb)
         model.train()
         return hit / max(1, n)
@@ -197,9 +217,9 @@ def main():
         for i in range(0, len(tr_i), args.batch):
             idx = perm[i:i + args.batch]
             xb, yb = Xtr[idx].to(dev), Ytr[idx].to(dev)
-            loss = lossf(model(xb), yb)
+            loss = lossf(net(xb), yb)
             opt.zero_grad(); loss.backward()
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)   # stability (stops divergence)
+            torch.nn.utils.clip_grad_norm_(params, 1.0)   # stability (stops divergence)
             opt.step(); sched.step()
         vh = val_hit10(); curve.append(round(vh, 4))
         improved = vh > best_val + args.min_delta
@@ -245,7 +265,8 @@ def main():
             recs.append({"query": p["query"], "kind": "multi", "gold": p["slugs"], "ranked": rank(p["query"])})
     common.write_jsonl(out, recs)
     print(f"-> {out} ({len(recs)} preds, {n_params/1e6:.1f}M params, {(time.time()-t0)/60:.1f} min)", flush=True)
-    meta = {"size": args.size, "seed": args.seed, "params": n_params, "epochs": args.epochs, "epochs_run": len(curve),
+    meta = {"size": args.size, "seed": args.seed, "params": n_params,
+            "trained_params": sum(p.numel() for p in params), "frozen_features": args.freeze_features, "epochs": args.epochs, "epochs_run": len(curve),
             "patience": args.patience, "lr": args.lr, "batch": args.batch, "device": str(args.device), "torch": torch.__version__,
             "best_epoch": best_ep, "best_val_hit@10": round(best_val, 4), "minutes": round((time.time()-t0)/60, 1), "val_hit@10_curve": curve}
     (common.path("results_dir") / f"char_train_{tag}.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")

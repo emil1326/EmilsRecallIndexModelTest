@@ -5,8 +5,17 @@
 > Status: Arm A (baseline), Arm B generative router at **0.5B, 1.5B and 3B**, Arm C (C×A), and Arm D
 > (from-scratch char-CNN) are run and scored on the same clean held-out. The 3B point completes the scaling
 > curve: the sharp 0.5B→1.5B associative climb **flattens** (no significant gain 1.5B→3B), while *symptom*
-> recall keeps rising with size — a clean dissociation (§5.2/§7). Arms A, B and C are final. Arm D is being
-> rerun with a full learning-rate schedule and several seeds (§5.4).
+> recall keeps rising with size — a clean dissociation (§5.2/§7). Arms A, B and C are final.
+>
+> **Correction, 14 December 2026 — Arm D.** The char-CNN results of July (abstract, §5.4, §5.5, §7, §12) do not
+> describe a *trained* CNN. The max-pooling operation has a faulty gradient on DirectML, so in every run made on
+> the GPU the embedding and the convolutions stayed at their random initial values and only the last, linear
+> layer learned. The scores are real, but they belong to **random convolutional features with a trained linear
+> head**. When the whole network is trained, on CPU, none of the five runs finished so far differs
+> significantly from the baseline on associative recall. Where the text below says that a CNN trained from
+> scratch beats the baseline, read it with this correction. Both variants are being rerun with several seeds
+> and these sections will be rewritten. Arm B does not use this operation, and its gradients on DirectML match
+> the CPU ones in a check on a small model of the same architecture.
 
 ## Abstract
 
@@ -334,10 +343,11 @@ share the same budget.
   only went from 0.448 to 0.455. The remaining gain looks small, not zero.
 - The 8M and 16M rows used 50 epochs. Tripling the budget helped the 2M model (0.573 → 0.643). Whether it
   helps the larger ones is not known.
-- An 8M run planned for 150 epochs scored *lower* (associative HIT@10 0.523, below the baseline). It is not
-  a fair test: early stopping ended it at epoch 45, while the learning rate was still high, and it kept a
-  checkpoint from epoch 6. The fault is in the protocol, not evidence about the model. We report it because
-  it is the only longer run at that size. The file is kept as `eval_char_cnn_8M_es.UNRELIABLE.json`.
+- An 8M run planned for 150 epochs scored *lower* (associative HIT@10 0.523, below the baseline). Early
+  stopping ended it at epoch 45 with a checkpoint from epoch 6. An earlier version of this text blamed the
+  stopping rule. The more likely reason is that this run was made on CPU, so it is the only one in this section
+  whose convolutions were trained (see the correction at the top).
+  The file is kept as `eval_char_cnn_8M_es.UNRELIABLE.json`.
 - A planned 16M run with early stopping did not finish and gives no result.
 
 The trainer now always completes the schedule, and the sizes are being rerun with several seeds. One detail

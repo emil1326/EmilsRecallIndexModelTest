@@ -50,6 +50,13 @@ then split: the **associative** advantage **flattens** — 3B adds *no significa
 which a mid-size model captures — a from-scratch char-CNN, Arm D, beats the baseline on it too); symptom is a **capacity**
 win that keeps paying for scale. See [`paper/router_scaling.svg`](paper/router_scaling.svg).
 
+> **Oops, correction (14 December 2026).** The Arm D numbers below aren't what I thought they were. A pooling
+> op has a broken gradient on DirectML, so on my GPU the convolutions never learned anything... only the last
+> layer did. So it's really *random* conv features plus a trained linear layer that beat the baseline, not a
+> trained CNN! When the whole thing actually trains (on CPU), the runs finished so far only tie with the
+> baseline on associative recall. I'm rerunning both with several seeds, and then I'll rewrite this part. Arms A, B and C
+> aren't touched by this.
+
 **Arm D backs this up.** A **from-scratch character-level CNN with zero pretraining** also beats the
 embedding baseline on associative recall: barely at **1.3M params** (HIT@10 **0.643** vs 0.579, paired 95% CI
 [+0.003, +0.120]), clearly at **10.1M** (**0.723**, [+0.085, +0.200]). So a good part of the associative
