@@ -12,7 +12,11 @@ A self-contained, reproducible experiment that pits four retrieval arms against 
 **same held-out**, evaluated with a protocol built to measure genuine generalization (no verbatim
 match, no memorization shortcut). A negative result is a valid result here — the numbers decide.
 
-📄 **Writeup & verdict → [`paper/PAPER.md`](paper/PAPER.md)**  ·  🧪 **Brief → [`EXPERIMENT.md`](EXPERIMENT.md)**
+📄 **Just the results → [`paper/PAPER_results.md`](paper/PAPER_results.md)**  ·  📖 **Full writeup & verdict → [`paper/PAPER.md`](paper/PAPER.md)**  ·  🧪 **Brief → [`EXPERIMENT.md`](EXPERIMENT.md)**
+
+Two papers, same experiment, same scores. The results one is short and sticks to the setup, the numbers and the limits. The full one
+has everything else too: the reasoning, the related work, and how Arm D went sideways for a while. Start with the short one, honestly.
+[`paper/README.md`](paper/README.md) lists the few spots where they don't say exactly the same thing.
 
 ---
 
@@ -67,15 +71,18 @@ rather tell you myself. Curves in [`paper/arm_d_scaling.svg`](paper/arm_d_scalin
 
 **And it's the cheapest arm by far.** Cost per query (FLOPs = hardware-independent; latency = same CPU):
 on associative queries Arm D beats the baseline with **~25× fewer FLOPs and ~8× lower latency
-(2 ms/query)**, while the 0.5–3B router pays a **~3,000–6,000× compute premium** (it does one
+(2 ms/query)**, while the 1.5B and 3B routers pay a **~3,000–6,000× compute premium** (~1,000× at 0.5B; it does one
 forward pass **per note**, O(N), so the multiplier grows with the corpus) for its top-end recall.
 
 | arm (assoc HIT@10) | FLOPs/query | latency (CPU) |
 |---|---|---|
-| Arm D, random convolutions, 2M (0.642) | **0.24 GFLOP** (25× less) | **1.96 ms** (8× faster) |
+| Arm D, random convolutions, 1.3M params, `2M` in the code (0.642) | **0.24 GFLOP** (25× less) | **1.96 ms** (8× faster) |
 | baseline e5+BM25 (0.579) | 6.6 GFLOP | 15.9 ms |
+| router 0.5B (0.640) | 6.4 TFLOP (~1,000×) | 42 s |
 | router 1.5B (0.877) | 20 TFLOP (~3,000×) | 163 s |
 | router 3B (0.893) | 40 TFLOP (~6,000×) | 319 s |
+
+The router latencies are extrapolated: I timed 16 of the 672 notes and scaled up, because the real thing takes minutes per query.
 
 **Complexity per query** (N = notes, L = query length): baseline and char-CNN call the model **O(1)** times
 (one encode / one conv forward) then score all notes in a cheap O(N) tail; the router calls the model
@@ -93,7 +100,8 @@ decomposed signal *on top of* the baseline gave **no significant gain** (cov@10 
 The cause is structural — a **cardinality ceiling**: 94% of queries have more gold members than sub-queries,
 so splitting the output slots dilutes coverage. A clean negative, now measured (C×B run) not argued.
 
-Full per-*k* tables, paired CIs, Arm D, and the verdict are in [`paper/PAPER.md`](paper/PAPER.md).
+Full per-*k* tables, paired CIs and Arm D are in both [`paper/PAPER_results.md`](paper/PAPER_results.md) and
+[`paper/PAPER.md`](paper/PAPER.md). The long verdict is in the second one.
 
 ## Why the evaluation is trustworthy
 
@@ -138,7 +146,8 @@ python scripts/build_multigold.py
 python scripts/baseline_embed.py
 python scripts/eval.py --preds data/preds_baseline.jsonl --arm A --label e5+bm25
 
-# Arm D, CPU only: <threads> then <size:seed> jobs. Finished runs are skipped.
+# Arm D, CPU only, but the two scripts run Python from .venv-dml: create it first (first line of the Arm B block below).
+# <threads> then <size:seed> jobs. Finished runs are skipped.
 bash scripts/run_char_frozen.sh 4 0.5M:42 2M:42     # random convolutions, only the last layer learns (minutes)
 bash scripts/run_char_seeds.sh 4 0.5M:42 2M:42      # the whole network learns (hours)
 python scripts/plot_scaling.py                      # -> paper/arm_d_scaling.svg
@@ -166,8 +175,9 @@ configs/experiment.json                   single source of truth (seeds, models,
 corpus/                                    synthetic vault (<slug>.md) + seed notes + generator output
 scripts/                                   gen / assemble / build_corpus / queries / baseline / router / eval / aggregate
 data/                                      train_aug.jsonl, heldout.jsonl, multigold.jsonl, slugs.txt, preds_*.jsonl
-results/                                   metrics dumps + results.json
-paper/PAPER.md                             method, results, distance-to-bar, verdict, threats, related work
+results/                                   metrics dumps + results.json (see results/README.md)
+paper/PAPER_results.md                     the short paper: setup, arms, results, limits
+paper/PAPER.md                             the full paper: method, results, distance-to-bar, verdict, threats, related work
 ```
 
 ## License

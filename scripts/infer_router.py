@@ -1,6 +1,6 @@
 """Arm B — inference: load base+adapter and emit ranked top-k slugs per held-out query
-via constrained beam search over the slug trie (only valid slugs can be produced, so the
-invalid-slug rate is 0 by construction).
+by scoring every valid slug and ranking by length-normalised log-likelihood (only valid slugs can
+be produced, so the invalid-slug rate is 0 by construction). No beam search: --beams is unused.
 
 Outputs preds for the held-out single-answer set AND the multi-gold set, then scored by
 eval.py on the same metric code as the baseline (apples-to-apples).

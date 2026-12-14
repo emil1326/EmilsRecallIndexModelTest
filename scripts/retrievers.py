@@ -1,6 +1,6 @@
 """Reusable retrievers so Arm C (decomposition) can compose over Arm A or Arm B without
 duplicating retrieval logic. EmbedRetriever mirrors baseline_embed.py exactly (same
-prefixes/fusion); RouterRetriever mirrors infer_router.py (same trie-constrained decoding).
+prefixes/fusion); RouterRetriever mirrors infer_router.py (same exact ranking of every valid slug).
 """
 import re
 
@@ -57,7 +57,7 @@ class EmbedRetriever:
 
 
 class RouterRetriever:
-    """Generative router (Arm B): base+adapter, trie-constrained beam search."""
+    """Generative router (Arm B): base+adapter, every valid slug ranked by likelihood (beams is unused)."""
 
     def __init__(self, size="0.5B", device="auto", beams=None, batch_size=16):
         import json

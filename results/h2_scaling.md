@@ -6,15 +6,17 @@ Paired bootstrap (per-query B−A hit@k diffs, 2000 resamples, seed 42). "signif
 
 | kind    | metric  | 0.5B  | 1.5B  | 3B    | baseline (e5+bm25) |
 |---------|---------|-------|-------|-------|--------------------|
-| assoc   | hit@1   | 0.245 | 0.499 | 0.515 | —                  |
+| assoc   | hit@1   | 0.245 | 0.499 | 0.515 | 0.275              |
 | assoc   | hit@10  | 0.640 | 0.877 | 0.893 | 0.579              |
-| assoc   | mrr     | 0.360 | 0.617 | 0.647 | —                  |
-| symptom | hit@1   | 0.178 | 0.364 | 0.456 | —                  |
-| symptom | hit@10  | 0.593 | 0.794 | 0.883 | —                  |
-| symptom | mrr     | 0.296 | 0.506 | 0.602 | —                  |
-| single  | hit@10  | 0.610 | 0.824 | 0.886 | —                  |
-| multi   | cov@10  | 0.493 | 0.579 | 0.590 | 0.598 (C×A+RRF)    |
-| multi   | hit@1_any| 0.574| 0.648 | 0.722 | —                  |
+| assoc   | mrr     | 0.360 | 0.617 | 0.647 | 0.374              |
+| symptom | hit@1   | 0.178 | 0.364 | 0.456 | 0.401              |
+| symptom | hit@10  | 0.593 | 0.794 | 0.883 | 0.669              |
+| symptom | mrr     | 0.296 | 0.506 | 0.602 | 0.492              |
+| single  | hit@10  | 0.610 | 0.824 | 0.886 | 0.636              |
+| multi   | cov@10  | 0.493 | 0.579 | 0.590 | 0.677              |
+| multi   | hit@1_any| 0.574| 0.648 | 0.722 | 0.796              |
+
+For reference, decomposition in front of the baseline (C×A+RRF) reaches 0.598 multi cov@10.
 
 ## Paired bootstrap verdicts
 
@@ -22,6 +24,7 @@ Paired bootstrap (per-query B−A hit@k diffs, 2000 resamples, seed 42). "signif
 - assoc hit@10:  **+0.315**  CI[+0.261, +0.371]  n=375  — SIGNIFICANT
 - assoc hit@1:   **+0.240**  CI[+0.176, +0.307]  n=375  — SIGNIFICANT
 - symptom hit@10:**+0.213**  CI[+0.169, +0.258]  n=656  — SIGNIFICANT
+- symptom hit@1: **+0.055**  CI[+0.003, +0.105]  n=656  — SIGNIFICANT
 
 ### H2 plateau test — 3B − 1.5B (is more scale worth it?)
 - assoc hit@10:  **+0.016**  CI[−0.019, +0.051]  n=375  — **n.s. (PLATEAU)**
@@ -42,8 +45,8 @@ Two superficially-similar two-hop query types respond to scale **oppositely**:
   (+0.088, sig). This one leans on pretrained semantic/world knowledge — a *capacity* win that
   keeps paying off with scale.
 
-Multi-answer coverage@10 also plateaus (0.579→0.590) and stays just under the embedding+RRF
-baseline (0.598): the router remains a single-best ranker, weak at union recall, at every size.
+Multi-answer coverage@10 also plateaus (0.579→0.590) and stays under the embedding baseline
+(0.677), and just under C×A+RRF (0.598): the router remains a single-best ranker, weak at union recall, at every size.
 
 (HIT@10 on associative sits near 0.89 — some flattening is a ceiling effect, but HIT@1 has ample
 headroom at 0.515 and *also* shows +0.016 n.s., so the plateau is genuine, not just ceiling.)

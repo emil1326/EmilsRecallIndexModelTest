@@ -56,7 +56,7 @@ Arm B was trained and run on one 16 GB AMD consumer GPU through DirectML. The ba
 
 **Arm A, embedding baseline.** Cosine similarity with `intfloat/multilingual-e5-small` [1, 2], using its `query:` and `passage:` prefixes, fused with BM25 [3]. The fusion weight is tuned on training pairs. The baseline has not been trained on this corpus or its links.
 
-**Arm B, generative router.** A Qwen2.5 base model (0.5B, 1.5B or 3B) fine-tuned with LoRA on the 8,629 training pairs to produce a note's identifier from a query, in the manner of a Differentiable Search Index [4]. At query time, all 672 identifiers are ranked by their length-normalised likelihood. The router can therefore only return notes that exist. Each size is one run, with seed 42.
+**Arm B, generative router.** A Qwen2.5 base model (0.5B, 1.5B or 3B) fine-tuned with LoRA for 4 epochs on the 8,629 training pairs to produce a note's identifier from a query, in the manner of a Differentiable Search Index [4]. At query time, all 672 identifiers are ranked by their length-normalised likelihood. The router can therefore only return notes that exist. Each size is one run, with seed 42.
 
 **Arm C, query decomposition.** An instruction-tuned model (Qwen 3.5 9B) splits a multi-answer question into at most 5 sub-questions. Each one is sent to Arm A (C×A) or to the 1.5B router (C×B), and the results are merged by reciprocal rank fusion. The fusion constant was fixed in advance and not tuned on the test questions.
 
@@ -185,7 +185,7 @@ Both variants are significantly below the baseline on symptom questions at every
 
 ### 4.6 Cost per query
 
-Compute is the number of floating-point operations of the forward passes for one query. Latency is the median time per query, measured for every arm on the same CPU.
+Compute is the number of floating-point operations of the forward passes for one query. Latency is the median time per query on the same CPU for every arm. Arms A and D are timed in full. The router is timed on 16 of the 672 identifiers and extrapolated, since its cost per identifier is constant.
 
 | Arm | Assoc. HIT@10 | Compute | Relative to A | CPU latency | Relative to A |
 |---|---:|---:|---:|---:|---:|
