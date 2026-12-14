@@ -45,8 +45,9 @@ parameters (HIT@10 0.642 vs 0.579, paired +0.063, 95 % CI [+0.010, +0.116], mean
 on this corpus, beating a zero-shot baseline on associative queries takes supervision on query→note pairs, not
 pretrained semantics; reaching the router's level still does. *Symptom* (vocabulary-gap) recall stays far below the
 baseline without pretraining. **On cost,** for associative queries Arm D is better and cheaper than the
-baseline (~25× fewer FLOPs, ~8× lower latency, 2 ms/query on CPU at 1.3M parameters), while the 0.5–3B router pays a
-**~3,000–6,000× compute premium** (it does O(N) forward passes per query) for its top-end recall (§5.5).
+baseline (~25× fewer FLOPs, ~8× lower latency, 2 ms/query on CPU at 1.3M parameters), while the 1.5B and 3B routers pay a
+**~3,000–6,000× compute premium** (~1,000× at 0.5B; the router does O(N) forward passes per query) for their
+top-end recall (§5.5).
 
 ## 1. Hypotheses
 
@@ -380,8 +381,9 @@ operation whose gradient is correct on both backends.
 
 Accuracy is only half the picture; the arms differ by **three to four orders of magnitude in cost**. We
 report a hardware-independent **compute** unit (FLOPs per query, forward pass ≈ 2·N_params·tokens) and a
-same-hardware **wall-clock** (median ms/query, every arm timed on the *same CPU*). Query tokens: prompt
-27, slug 9.6, 672 slugs (`scripts/estimate_cost.py`, `scripts/bench_latency.py`).
+same-hardware **wall-clock** (median ms/query, every arm timed on the *same CPU*). Arms A and D are timed
+in full; the router is timed on 16 of the 672 slugs and extrapolated, since its cost per slug is constant.
+Query tokens: prompt 27, slug 9.6, 672 slugs (`scripts/estimate_cost.py`, `scripts/bench_latency.py`).
 
 | Arm (assoc HIT@10) | FLOPs/query | vs. baseline | latency (CPU) | vs. baseline |
 |---|---|---|---|---|
@@ -462,7 +464,7 @@ arm clears the bar: associative HIT@1 reaches only 0.515.
   its main axis — the router, having *learned* the corpus's link graph, generalises to novel second-hop
   phrasings that zero-shot cosine cannot bridge (§5.2). The win **holds at 3B** (associative paired HIT@10
   +0.315 vs baseline, CI [+0.261, +0.371] — essentially the 1.5B margin, consistent with the H2 plateau),
-  and at 3B the router also edges ahead on symptom HIT@1 (+0.055, CI [+0.006, +0.104]).
+  and at 3B the router also edges ahead on symptom HIT@1 (+0.055, CI [+0.003, +0.105]).
   **But the multi-answer half of H1 is not
   supported** at any size: coverage@10 stays 0.579 (1.5B) / 0.590 (3B) vs 0.677. Net: H1 holds for
   associative, fails for multi-answer.
