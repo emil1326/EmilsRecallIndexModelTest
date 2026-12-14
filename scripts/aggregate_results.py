@@ -57,6 +57,57 @@ def paired_bootstrap(arm_a, arm_b, kind, k, n=2000, seed=42):
             "n": m, "significant": bool(lo > 0 or hi < 0)}
 
 
+def seed_mean_bootstrap(files_a, files_b, kind, k, n=2000, seed=42):
+    """Same as paired_bootstrap, but each side is a list of runs (seeds): a query's score is its mean hit@k
+    over the runs. The interval covers the sampling of queries, not the spread between seeds."""
+    def per_query(files):
+        runs = [{r["query"]: r for r in common.read_jsonl(DATA / f)} for f in files]
+        return {q: sum(_hit(r["gold"], run[q]["ranked"], k, r.get("source"), kind) for run in runs) / len(runs)
+                for q, r in runs[0].items() if r.get("kind") == kind and len(r["gold"]) == 1}
+    A, B = per_query(files_a), per_query(files_b)
+    diffs = [B[q] - A[q] for q in A if q in B]
+    rng, m = random.Random(seed), len(diffs)
+    stats = sorted(sum(diffs[rng.randrange(m)] for _ in range(m)) / m for _ in range(n))
+    lo, hi = stats[int(0.025 * n)], stats[int(0.975 * n)]
+    return {"mean": round(sum(diffs) / m, 4), "ci95": [round(lo, 4), round(hi, 4)],
+            "n": m, "significant": bool(lo > 0 or hi < 0)}
+
+
+def arm_d_by_seed():
+    """Arm D, December 2026 runs: mean / min / max over seeds per size and variant, then paired tests of the
+    seed means against the baseline, frozen features against full training, and each size against the previous."""
+    sizes = ["0.5M", "2M", "8M", "16M"]
+    files, out = {}, {}
+    for variant, mid in (("frozen", "_frozen"), ("trained", "")):
+        for sz in sizes:
+            fs = sorted(DATA.glob(f"preds_char_{sz}{mid}_s[0-9]*.jsonl"))
+            evs = [load(f"eval_char_cnn_{f.stem.replace('preds_char_', '')}.json") for f in fs]
+            if not fs or None in evs:
+                continue
+            files[variant, sz] = [f.name for f in fs]
+            d = {"seeds": [int(f.stem.rsplit("_s", 1)[1]) for f in fs]}
+            for name, get in (("assoc_hit@1", lambda e: e["by_kind"]["assoc"]["hit@1"]),
+                              ("assoc_hit@10", lambda e: e["by_kind"]["assoc"]["hit@10"]),
+                              ("symptom_hit@1", lambda e: e["by_kind"]["symptom"]["hit@1"]),
+                              ("symptom_hit@10", lambda e: e["by_kind"]["symptom"]["hit@10"]),
+                              ("multi_cov@10", lambda e: e["multi_answer"]["coverage@10"])):
+                v = [get(e) for e in evs]
+                d[name] = {"mean": round(sum(v) / len(v), 4), "min": min(v), "max": max(v)}
+            d["vs_baseline"] = {f"{kind}_hit@{k}": seed_mean_bootstrap(["preds_baseline.jsonl"], files[variant, sz], kind, k)
+                                for kind in ("assoc", "symptom") for k in (1, 10)}
+            out[f"{variant}_{sz}"] = d
+    tests = {}
+    for sz in sizes:
+        if ("frozen", sz) in files and ("trained", sz) in files:
+            tests[f"frozen_minus_trained_{sz}"] = {f"{kind}_hit@10": seed_mean_bootstrap(files["trained", sz], files["frozen", sz], kind, 10)
+                                                   for kind in ("assoc", "symptom")}
+    for a, b in zip(sizes, sizes[1:]):
+        if ("frozen", a) in files and ("frozen", b) in files:
+            tests[f"frozen_{b}_minus_{a}"] = {f"{kind}_hit@10": seed_mean_bootstrap(files["frozen", a], files["frozen", b], kind, 10)
+                                              for kind in ("assoc", "symptom")}
+    return {"runs": out, "contrasts": tests}
+
+
 def load(name):
     p = RES / name
     return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
@@ -165,6 +216,7 @@ def main():
                       for kind in ("symptom", "assoc") for k in (1, 10)}
     if dpaired:
         verdict["arm_d_paired_vs_baseline"] = dpaired
+    verdict["arm_d_by_seed"] = arm_d_by_seed()
 
     out["verdict"] = verdict
 
