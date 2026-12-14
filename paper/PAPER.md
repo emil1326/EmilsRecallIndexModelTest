@@ -543,8 +543,8 @@ Fixed seed (42); pinned versions; committed configs, corpus, pairs, and prompts.
 `build_multigold` → `augment` → `baseline_embed` + `eval` (Arm A) → `train_router` +
 `infer_router` + `eval` (Arm B) → `decompose` + `compose_c` + `arm_c_analysis` (Arm C) →
 `train_char_router` + `eval` (Arm D) → `aggregate_results`. The metrics of every valid run, the Arm C table
-and the paired tests of Arms B and D against the baseline are in `results/results.json`. Evaluations marked
-`.UNRELIABLE` or `.SPURIOUS` are listed there as excluded. The 3B−1.5B contrasts are in
+and the paired tests of Arms B and D against the baseline are in `results/results.json`. The one
+evaluation marked `.UNRELIABLE` is listed there as excluded. The 3B−1.5B contrasts are in
 `results/h2_scaling.md`.
 
 ## 10. Threats to validity

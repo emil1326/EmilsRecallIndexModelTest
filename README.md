@@ -14,9 +14,9 @@ match, no memorization shortcut). A negative result is a valid result here — t
 
 📄 **Just the results → [`paper/PAPER_results.md`](paper/PAPER_results.md)**  ·  📖 **Full writeup & verdict → [`paper/PAPER.md`](paper/PAPER.md)**  ·  🧪 **Brief → [`EXPERIMENT.md`](EXPERIMENT.md)**
 
-Two papers, same experiment, same scores. The results one is short and sticks to the setup, the numbers and the limits. The full one
-has everything else too: the reasoning, the related work, and how Arm D went sideways for a while. Start with the short one, honestly.
-[`paper/README.md`](paper/README.md) lists the few spots where they don't say exactly the same thing.
+Both papers cover the same experiment and report the same scores. The results one is short: setup, numbers, limitations. The full one
+adds the reasoning, the related work, the deployment discussion and the history of Arm D. [`paper/README.md`](paper/README.md) says which
+section is where.
 
 ---
 
@@ -82,7 +82,7 @@ forward pass **per note**, O(N), so the multiplier grows with the corpus) for it
 | router 1.5B (0.877) | 20 TFLOP (~3,000×) | 163 s |
 | router 3B (0.893) | 40 TFLOP (~6,000×) | 319 s |
 
-The router latencies are extrapolated: I timed 16 of the 672 notes and scaled up, because the real thing takes minutes per query.
+The router latencies are extrapolated from 16 of the 672 notes. The other arms are timed in full.
 
 **Complexity per query** (N = notes, L = query length): baseline and char-CNN call the model **O(1)** times
 (one encode / one conv forward) then score all notes in a cheap O(N) tail; the router calls the model
@@ -101,7 +101,7 @@ The cause is structural — a **cardinality ceiling**: 94% of queries have more 
 so splitting the output slots dilutes coverage. A clean negative, now measured (C×B run) not argued.
 
 Full per-*k* tables, paired CIs and Arm D are in both [`paper/PAPER_results.md`](paper/PAPER_results.md) and
-[`paper/PAPER.md`](paper/PAPER.md). The long verdict is in the second one.
+[`paper/PAPER.md`](paper/PAPER.md). The detailed verdict is in `PAPER.md`.
 
 ## Why the evaluation is trustworthy
 
