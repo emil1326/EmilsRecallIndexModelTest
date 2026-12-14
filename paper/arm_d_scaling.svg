@@ -1,41 +1,68 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 440" font-family="system-ui,sans-serif">
-<rect width="680" height="440" fill="white"/>
-<line x1="70" y1="380" x2="650" y2="380" stroke="#333"/>
-<line x1="70" y1="40" x2="70" y2="380" stroke="#333"/>
-<line x1="70" y1="380.0" x2="650" y2="380.0" stroke="#eee"/>
-<text x="62" y="384.0" font-size="11" fill="#555" text-anchor="end">0.0</text>
-<line x1="70" y1="312.0" x2="650" y2="312.0" stroke="#eee"/>
-<text x="62" y="316.0" font-size="11" fill="#555" text-anchor="end">0.2</text>
-<line x1="70" y1="244.0" x2="650" y2="244.0" stroke="#eee"/>
-<text x="62" y="248.0" font-size="11" fill="#555" text-anchor="end">0.4</text>
-<line x1="70" y1="176.0" x2="650" y2="176.0" stroke="#eee"/>
-<text x="62" y="180.0" font-size="11" fill="#555" text-anchor="end">0.6</text>
-<line x1="70" y1="108.0" x2="650" y2="108.0" stroke="#eee"/>
-<text x="62" y="112.0" font-size="11" fill="#555" text-anchor="end">0.8</text>
-<line x1="70" y1="40.0" x2="650" y2="40.0" stroke="#eee"/>
-<text x="62" y="44.0" font-size="11" fill="#555" text-anchor="end">1.0</text>
-<text x="98.1" y="398" font-size="11" fill="#555" text-anchor="middle">0.5M</text>
-<text x="185.4" y="398" font-size="11" fill="#555" text-anchor="middle">1M</text>
-<text x="272.7" y="398" font-size="11" fill="#555" text-anchor="middle">2M</text>
-<text x="388.1" y="398" font-size="11" fill="#555" text-anchor="middle">5M</text>
-<text x="475.4" y="398" font-size="11" fill="#555" text-anchor="middle">10M</text>
-<text x="562.7" y="398" font-size="11" fill="#555" text-anchor="middle">20M</text>
-<rect x="70" y="76.4" width="580" height="5.4" fill="#2e7d32" opacity="0.12"/>
-<line x1="70" y1="81.8" x2="650" y2="81.8" stroke="#2e7d32" stroke-width="1.2" stroke-dasharray="6 4" opacity="0.75"/>
-<line x1="70" y1="76.4" x2="650" y2="76.4" stroke="#2e7d32" stroke-width="1.2" stroke-dasharray="6 4" opacity="0.75"/>
-<text x="650" y="72.4" font-size="10.5" fill="#2e7d32" text-anchor="end">Qwen router 1.5B–3B (0.877–0.893) — pretrained ceiling</text>
-<line x1="70" y1="183.1" x2="650" y2="183.1" stroke="#d1495b" stroke-width="1.5" stroke-dasharray="6 4" opacity="0.8"/>
-<text x="650" y="179.1" font-size="10.5" fill="#d1495b" text-anchor="end">embedding baseline (0.579)</text>
-<line x1="70" y1="162.4" x2="650" y2="162.4" stroke="#8a8a00" stroke-width="1.5" stroke-dasharray="6 4" opacity="0.8"/>
-<text x="650" y="158.4" font-size="10.5" fill="#8a8a00" text-anchor="end">Qwen-0.5B router (0.640)</text>
-<polyline points="218.4,185.1 356.8,147.0 476.7,134.3" fill="none" stroke="#9aa0ff" stroke-width="2" stroke-dasharray="5 4"/>
-<circle cx="218.4" cy="185.1" r="4.5" fill="#7a82e0"/><circle cx="356.8" cy="147.0" r="4.5" fill="#7a82e0"/><circle cx="476.7" cy="134.3" r="4.5" fill="#7a82e0"/>
-<polyline points="98.1,205.0 218.4,161.5" fill="none" stroke="#1f4fd6" stroke-width="2.8"/>
-<circle cx="98.1" cy="205.0" r="4.5" fill="#1f4fd6"/><text x="98.1" y="195.0" font-size="11" fill="#1f4fd6" text-anchor="middle">0.515</text><circle cx="218.4" cy="161.5" r="4.5" fill="#1f4fd6"/><text x="218.4" y="151.5" font-size="11" fill="#1f4fd6" text-anchor="middle">0.643</text>
-<text x="340" y="20" font-size="15" font-weight="600" fill="#111" text-anchor="middle">Arm D — from-scratch char-CNN: associative HIT@10 vs. size</text>
-<text x="340" y="36" font-size="11" fill="#555" text-anchor="middle">no pretraining, yet above the embedding baseline from 1.3M parameters (training budgets differ)</text>
-<text x="340" y="432" font-size="12" fill="#333" text-anchor="middle">parameters (log scale)</text>
-<text x="16" y="220" font-size="12" fill="#333" text-anchor="middle" transform="rotate(-90 16 220)">associative HIT@10</text>
-<circle cx="82" cy="42" r="4.5" fill="#1f4fd6"/><text x="92" y="46" font-size="11" fill="#333">150 epochs</text>
-<circle cx="82" cy="60" r="4.5" fill="#7a82e0"/><text x="92" y="64" font-size="11" fill="#333">50 epochs</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 460" font-family="system-ui,sans-serif" role="img" aria-label="Associative HIT@10 of the character CNN by size, with random or trained convolutions">
+<rect width="760" height="460" fill="white"/>
+<text x="62.0" y="24.0" font-size="15" fill="#111" text-anchor="start" font-weight="600">Arm D: associative HIT@10 by model size</text>
+<circle cx="67" cy="44" r="5" fill="#1f4fd6"/>
+<text x="78.0" y="48.0" font-size="12" fill="#222" text-anchor="start">random convolutions, trained linear head</text>
+<circle cx="337" cy="44" r="5" fill="#d9730d"/>
+<text x="348.0" y="48.0" font-size="12" fill="#222" text-anchor="start">whole network trained</text>
+<text x="62.0" y="66.0" font-size="11" fill="#555" text-anchor="start">Large dot: mean of 3 seeds. Small ring: one run. Large ring: size with a single run.</text>
+<line x1="62" y1="375.6" x2="622" y2="375.6" stroke="#eee"/>
+<text x="54.0" y="379.6" font-size="11" fill="#555" text-anchor="end">0.5</text>
+<line x1="62" y1="310.8" x2="622" y2="310.8" stroke="#eee"/>
+<text x="54.0" y="314.8" font-size="11" fill="#555" text-anchor="end">0.6</text>
+<line x1="62" y1="246.0" x2="622" y2="246.0" stroke="#eee"/>
+<text x="54.0" y="250.0" font-size="11" fill="#555" text-anchor="end">0.7</text>
+<line x1="62" y1="181.2" x2="622" y2="181.2" stroke="#eee"/>
+<text x="54.0" y="185.2" font-size="11" fill="#555" text-anchor="end">0.8</text>
+<line x1="62" y1="116.4" x2="622" y2="116.4" stroke="#eee"/>
+<text x="54.0" y="120.4" font-size="11" fill="#555" text-anchor="end">0.9</text>
+<line x1="62" y1="408" x2="622" y2="408" stroke="#999"/>
+<text x="97.9" y="426.0" font-size="11" fill="#555" text-anchor="middle">0.5M</text>
+<text x="251.6" y="426.0" font-size="11" fill="#555" text-anchor="middle">1.3M</text>
+<text x="428.3" y="426.0" font-size="11" fill="#555" text-anchor="middle">3.9M</text>
+<text x="581.4" y="426.0" font-size="11" fill="#555" text-anchor="middle">10.1M</text>
+<text x="342.0" y="450.0" font-size="12" fill="#222" text-anchor="middle">parameters (log scale)</text>
+<text x="16.0" y="246.0" font-size="12" fill="#222" text-anchor="middle" transform="rotate(-90 16 246)">associative HIT@10</text>
+<line x1="62" y1="120.9" x2="622" y2="120.9" stroke="#999" stroke-width="1.2" stroke-dasharray="6 4"/>
+<text x="628.0" y="118.9" font-size="11" fill="#555" text-anchor="start">router 3B, 0.893</text>
+<line x1="62" y1="131.3" x2="622" y2="131.3" stroke="#999" stroke-width="1.2" stroke-dasharray="6 4"/>
+<text x="628.0" y="141.3" font-size="11" fill="#555" text-anchor="start">router 1.5B, 0.877</text>
+<line x1="62" y1="284.9" x2="622" y2="284.9" stroke="#999" stroke-width="1.2" stroke-dasharray="6 4"/>
+<text x="628.0" y="288.9" font-size="11" fill="#555" text-anchor="start">router 0.5B, 0.640</text>
+<line x1="62" y1="324.4" x2="622" y2="324.4" stroke="#222" stroke-width="1.6" stroke-dasharray="6 4"/>
+<text x="628.0" y="328.4" font-size="11" fill="#222" text-anchor="start">baseline A, 0.579</text>
+<polyline points="97.9,351.1 251.6,283.7 428.3,256.7 581.4,250.9" fill="none" stroke="#1f4fd6" stroke-width="2"/>
+<circle cx="97.9" cy="345.3" r="3" fill="white" stroke="#1f4fd6" stroke-width="1.2"><title>random convolutions, trained linear head, 0.5M, seed 42: 0.547</title></circle>
+<circle cx="97.9" cy="354.0" r="3" fill="white" stroke="#1f4fd6" stroke-width="1.2"><title>random convolutions, trained linear head, 0.5M, seed 43: 0.533</title></circle>
+<circle cx="97.9" cy="354.0" r="3" fill="white" stroke="#1f4fd6" stroke-width="1.2"><title>random convolutions, trained linear head, 0.5M, seed 44: 0.533</title></circle>
+<circle cx="251.6" cy="277.9" r="3" fill="white" stroke="#1f4fd6" stroke-width="1.2"><title>random convolutions, trained linear head, 2M, seed 42: 0.651</title></circle>
+<circle cx="251.6" cy="290.1" r="3" fill="white" stroke="#1f4fd6" stroke-width="1.2"><title>random convolutions, trained linear head, 2M, seed 43: 0.632</title></circle>
+<circle cx="251.6" cy="283.1" r="3" fill="white" stroke="#1f4fd6" stroke-width="1.2"><title>random convolutions, trained linear head, 2M, seed 44: 0.643</title></circle>
+<circle cx="428.3" cy="264.1" r="3" fill="white" stroke="#1f4fd6" stroke-width="1.2"><title>random convolutions, trained linear head, 8M, seed 42: 0.672</title></circle>
+<circle cx="428.3" cy="250.3" r="3" fill="white" stroke="#1f4fd6" stroke-width="1.2"><title>random convolutions, trained linear head, 8M, seed 43: 0.693</title></circle>
+<circle cx="428.3" cy="255.5" r="3" fill="white" stroke="#1f4fd6" stroke-width="1.2"><title>random convolutions, trained linear head, 8M, seed 44: 0.685</title></circle>
+<circle cx="581.4" cy="236.5" r="3" fill="white" stroke="#1f4fd6" stroke-width="1.2"><title>random convolutions, trained linear head, 16M, seed 42: 0.715</title></circle>
+<circle cx="581.4" cy="255.5" r="3" fill="white" stroke="#1f4fd6" stroke-width="1.2"><title>random convolutions, trained linear head, 16M, seed 43: 0.685</title></circle>
+<circle cx="581.4" cy="260.7" r="3" fill="white" stroke="#1f4fd6" stroke-width="1.2"><title>random convolutions, trained linear head, 16M, seed 44: 0.677</title></circle>
+<circle cx="97.9" cy="351.1" r="5.5" fill="#1f4fd6" stroke="white" stroke-width="2"><title>random convolutions, trained linear head, 0.5M: 0.538 (3 runs)</title></circle>
+<circle cx="251.6" cy="283.7" r="5.5" fill="#1f4fd6" stroke="white" stroke-width="2"><title>random convolutions, trained linear head, 2M: 0.642 (3 runs)</title></circle>
+<circle cx="428.3" cy="256.7" r="5.5" fill="#1f4fd6" stroke="white" stroke-width="2"><title>random convolutions, trained linear head, 8M: 0.684 (3 runs)</title></circle>
+<circle cx="581.4" cy="250.9" r="5.5" fill="#1f4fd6" stroke="white" stroke-width="2"><title>random convolutions, trained linear head, 16M: 0.692 (3 runs)</title></circle>
+<text x="97.9" y="374.0" font-size="11.5" fill="#222" text-anchor="middle" stroke="white" stroke-width="3" paint-order="stroke">0.538</text>
+<text x="251.6" y="266.9" font-size="11.5" fill="#222" text-anchor="middle" stroke="white" stroke-width="3" paint-order="stroke">0.642</text>
+<text x="428.3" y="239.3" font-size="11.5" fill="#222" text-anchor="middle" stroke="white" stroke-width="3" paint-order="stroke">0.684</text>
+<text x="581.4" y="225.5" font-size="11.5" fill="#222" text-anchor="middle" stroke="white" stroke-width="3" paint-order="stroke">0.692</text>
+<polyline points="97.9,314.8 251.6,339.6 428.3,374.8" fill="none" stroke="#d9730d" stroke-width="2"/>
+<circle cx="97.9" cy="331.5" r="3" fill="white" stroke="#d9730d" stroke-width="1.2"><title>whole network trained, 0.5M, seed 42: 0.568</title></circle>
+<circle cx="97.9" cy="303.9" r="3" fill="white" stroke="#d9730d" stroke-width="1.2"><title>whole network trained, 0.5M, seed 43: 0.611</title></circle>
+<circle cx="97.9" cy="309.1" r="3" fill="white" stroke="#d9730d" stroke-width="1.2"><title>whole network trained, 0.5M, seed 44: 0.603</title></circle>
+<circle cx="251.6" cy="362.6" r="3" fill="white" stroke="#d9730d" stroke-width="1.2"><title>whole network trained, 2M, seed 42: 0.520</title></circle>
+<circle cx="251.6" cy="314.2" r="3" fill="white" stroke="#d9730d" stroke-width="1.2"><title>whole network trained, 2M, seed 43: 0.595</title></circle>
+<circle cx="251.6" cy="341.9" r="3" fill="white" stroke="#d9730d" stroke-width="1.2"><title>whole network trained, 2M, seed 44: 0.552</title></circle>
+<circle cx="97.9" cy="314.8" r="5.5" fill="#d9730d" stroke="white" stroke-width="2"><title>whole network trained, 0.5M: 0.594 (3 runs)</title></circle>
+<circle cx="251.6" cy="339.6" r="5.5" fill="#d9730d" stroke="white" stroke-width="2"><title>whole network trained, 2M: 0.556 (3 runs)</title></circle>
+<circle cx="428.3" cy="374.8" r="5.5" fill="white" stroke="#d9730d" stroke-width="2"><title>whole network trained, 8M: 0.501 (1 run)</title></circle>
+<text x="97.9" y="292.9" font-size="11.5" fill="#222" text-anchor="middle" stroke="white" stroke-width="3" paint-order="stroke">0.594</text>
+<text x="251.6" y="382.6" font-size="11.5" fill="#222" text-anchor="middle" stroke="white" stroke-width="3" paint-order="stroke">0.556</text>
+<text x="428.3" y="394.8" font-size="11.5" fill="#222" text-anchor="middle" stroke="white" stroke-width="3" paint-order="stroke">0.501</text>
 </svg>

@@ -2,7 +2,7 @@
 
 Query -> chars (a-z + space, accents stripped, lowercased, <=192) -> parallel 1-D convolutions ->
 global max-pool -> softmax over the 672 memory indices. No 152k-vocab loss (so no
-DirectML OOM), no pretraining, trains on CPU in minutes. invalid-slug rate 0 by construction
+DirectML OOM), no pretraining, trains on CPU (minutes with --freeze-features, hours without). invalid-slug rate 0 by construction
 (the classes ARE the slugs). This isolates the question: does the router's associative win come
 from the ROUTING FORMULATION, or from the base model's PRETRAINED franglais semantics? A
 from-scratch net has no pretraining, so its associative score is the answer.

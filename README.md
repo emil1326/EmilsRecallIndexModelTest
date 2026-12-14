@@ -23,7 +23,7 @@ match, no memorization shortcut). A negative result is a valid result here — t
 | **A — Embedding baseline** | `multilingual-e5-small` dense + BM25, cosine → top-k slugs. No training. The bar to beat. | CPU |
 | **B — Generative router (DSI)** | LoRA-fine-tune a small LM to emit the note **slug** from a query; the *weights become the index*. Inference ranks every valid slug by likelihood — **0 hallucinated ids** by construction. | AMD RX 9070 XT via DirectML |
 | **C — Query decomposition** | Split a multi-answer query into _K_ single-target sub-queries, retrieve each via A or B, union → coverage. Composes with A or B. | local LLM + A/B |
-| **D — From-scratch char-CNN (control)** | A tiny character-level CNN (0.5–10M params, **no pretraining**) trained on the same query→slug pairs. Isolates whether the associative win is the *routing formulation* or the base model's pretrained semantics. | CPU (minutes) |
+| **D — Character CNN, no pretraining (control)** | A tiny character-level CNN (0.5–10M params) trained on the same query→slug pairs, either fully or only its last layer on top of random convolutions. Checks whether the associative win needs the base model's pretrained semantics. | CPU (minutes for the random-convolution one, hours for the fully trained one) |
 
 ## Results
 
@@ -47,32 +47,32 @@ HIT@10, while **still losing multi-answer coverage** (0.579 vs 0.677). So **H1 i
 then split: the **associative** advantage **flattens** — 3B adds *no significant gain* (paired HIT@1
 +0.016, 95% CI [−0.037, +0.075]; HIT@10 +0.016, [−0.019, +0.051]) — while **symptom keeps climbing**
 (HIT@1 +0.092, [+0.050, +0.133]). Associative recall is a **formulation** win (learning the link graph,
-which a mid-size model captures — a from-scratch char-CNN, Arm D, beats the baseline on it too); symptom is a **capacity**
+which a mid-size model captures — Arm D beats the baseline on it too, with zero pretraining); symptom is a **capacity**
 win that keeps paying for scale. See [`paper/router_scaling.svg`](paper/router_scaling.svg).
 
-> **Oops, correction (14 December 2026).** The Arm D numbers below aren't what I thought they were. A pooling
-> op has a broken gradient on DirectML, so on my GPU the convolutions never learned anything... only the last
-> layer did. So it's really *random* conv features plus a trained linear layer that beat the baseline, not a
-> trained CNN! When the whole thing actually trains (on CPU), the runs finished so far only tie with the
-> baseline on associative recall. I'm rerunning both with several seeds, and then I'll rewrite this part. Arms A, B and C
-> aren't touched by this.
+**Arm D backs this up, but not how I first thought.** I wanted a tiny character CNN trained from scratch, no
+pretraining at all. Turns out a pooling op has a broken gradient on DirectML, so on my GPU the convolutions never
+learned a single thing... only the last layer did. Oops xD. So I reran everything on CPU, both ways, with several
+seeds. And honestly, the accident is the good version! **Random, untrained convolutions plus one trained linear
+layer** beat the embedding baseline on associative recall: barely at **1.3M params** (HIT@10 **0.642** vs 0.579,
+paired 95% CI [+0.010, +0.116]), clearly at **3.9M** (**0.684**) and **10.1M** (**0.692**). Training the convolutions
+too? Only helps at the tiniest size (0.5M). Past that it just overfits, and at 3.9M it even drops below the baseline
+(one run, 0.501).
 
-**Arm D backs this up.** A **from-scratch character-level CNN with zero pretraining** also beats the
-embedding baseline on associative recall: barely at **1.3M params** (HIT@10 **0.643** vs 0.579, paired 95% CI
-[+0.003, +0.120]), clearly at **10.1M** (**0.723**, [+0.085, +0.200]). So a good part of the associative
-advantage is the **routing formulation** (learning the link graph), not pretrained semantics. *Symptom* and
-multi-answer recall stay weak from scratch though. One honest catch: that's one run per size, and I had
-called some of them "converged" when they weren't shown to be. Longer runs with several seeds are in progress
-([`paper/arm_d_scaling.svg`](paper/arm_d_scaling.svg), §5.4). This points to a fully local, laptop-CPU deployment ([`paper/PAPER.md`](paper/PAPER.md) §12).
+So you don't need pretrained semantics to beat the baseline there, you need to have *learned* which questions lead to
+which note. You still need them to get anywhere near the 1.5B router though (0.877), and *symptom* and multi-answer
+recall stay weak. It also suggests part of my associative benchmark can be solved from wording alone, which, well, I'd
+rather tell you myself. Curves in [`paper/arm_d_scaling.svg`](paper/arm_d_scaling.svg), the whole story in
+[`paper/PAPER.md`](paper/PAPER.md) §5.4, and what it could mean for running this on a laptop in §12.
 
 **And it's the cheapest arm by far.** Cost per query (FLOPs = hardware-independent; latency = same CPU):
-on associative queries the char-CNN beats the baseline with **~25× fewer FLOPs and ~8× lower latency
+on associative queries Arm D beats the baseline with **~25× fewer FLOPs and ~8× lower latency
 (2 ms/query)**, while the 0.5–3B router pays a **~3,000–6,000× compute premium** (it does one
 forward pass **per note**, O(N), so the multiplier grows with the corpus) for its top-end recall.
 
 | arm (assoc HIT@10) | FLOPs/query | latency (CPU) |
 |---|---|---|
-| char-CNN 2M (0.643) | **0.24 GFLOP** (25× less) | **1.96 ms** (8× faster) |
+| Arm D, random convolutions, 2M (0.642) | **0.24 GFLOP** (25× less) | **1.96 ms** (8× faster) |
 | baseline e5+BM25 (0.579) | 6.6 GFLOP | 15.9 ms |
 | router 1.5B (0.877) | 20 TFLOP (~3,000×) | 163 s |
 | router 3B (0.893) | 40 TFLOP (~6,000×) | 319 s |
@@ -93,7 +93,7 @@ decomposed signal *on top of* the baseline gave **no significant gain** (cov@10 
 The cause is structural — a **cardinality ceiling**: 94% of queries have more gold members than sub-queries,
 so splitting the output slots dilutes coverage. A clean negative, now measured (C×B run) not argued.
 
-Full per-*k* tables, paired CIs, the Arm D char-CNN, and the verdict are in [`paper/PAPER.md`](paper/PAPER.md).
+Full per-*k* tables, paired CIs, Arm D, and the verdict are in [`paper/PAPER.md`](paper/PAPER.md).
 
 ## Why the evaluation is trustworthy
 
@@ -138,8 +138,10 @@ python scripts/build_multigold.py
 python scripts/baseline_embed.py
 python scripts/eval.py --preds data/preds_baseline.jsonl --arm A --label e5+bm25
 
-# Arm D char-CNN, CPU only: <threads> then <size:seed> jobs. Finished runs are skipped.
-bash scripts/run_char_seeds.sh 4 0.5M:42 2M:42
+# Arm D, CPU only: <threads> then <size:seed> jobs. Finished runs are skipped.
+bash scripts/run_char_frozen.sh 4 0.5M:42 2M:42     # random convolutions, only the last layer learns (minutes)
+bash scripts/run_char_seeds.sh 4 0.5M:42 2M:42      # the whole network learns (hours)
+python scripts/plot_scaling.py                      # -> paper/arm_d_scaling.svg
 
 # refresh the combined metrics once the evals exist
 python scripts/aggregate_results.py

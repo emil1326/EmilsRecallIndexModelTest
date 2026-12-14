@@ -3,19 +3,15 @@
 *An honest, reproducible head-to-head. A negative result is a valid result; the numbers decide.*
 
 > Status: Arm A (baseline), Arm B generative router at **0.5B, 1.5B and 3B**, Arm C (C×A), and Arm D
-> (from-scratch char-CNN) are run and scored on the same clean held-out. The 3B point completes the scaling
-> curve: the sharp 0.5B→1.5B associative climb **flattens** (no significant gain 1.5B→3B), while *symptom*
-> recall keeps rising with size — a clean dissociation (§5.2/§7). Arms A, B and C are final.
+> (character CNN without pretraining) are run and scored on the same clean held-out. The 3B point completes the
+> scaling curve: the sharp 0.5B→1.5B associative climb **flattens** (no significant gain 1.5B→3B), while *symptom*
+> recall keeps rising with size — a clean dissociation (§5.2/§7).
 >
-> **Correction, 14 December 2026 — Arm D.** The char-CNN results of July (abstract, §5.4, §5.5, §7, §12) do not
-> describe a *trained* CNN. The max-pooling operation has a faulty gradient on DirectML, so in every run made on
-> the GPU the embedding and the convolutions stayed at their random initial values and only the last, linear
-> layer learned. The scores are real, but they belong to **random convolutional features with a trained linear
-> head**. When the whole network is trained, on CPU, none of the five runs finished so far differs
-> significantly from the baseline on associative recall. Where the text below says that a CNN trained from
-> scratch beats the baseline, read it with this correction. Both variants are being rerun with several seeds
-> and these sections will be rewritten. Arm B does not use this operation, and its gradients on DirectML match
-> the CPU ones in a check on a small model of the same architecture.
+> **Revised on 14 December 2026 (Arm D).** Versions before this date said that a small CNN *trained from scratch* beats
+> the baseline on associative recall. A wrong gradient on the GPU backend had left its convolutions untrained, so
+> those scores belonged to random convolutions with a trained last layer. Arm D was rerun on CPU in both forms, with
+> several seeds. The result on associative recall holds for the random convolutions, not for the fully trained
+> network (§5.4). Arms A, B and C are unchanged.
 
 ## Abstract
 
@@ -42,16 +38,15 @@ oppositely. The router still clears neither absolute bar. Query
 decomposition (Arm C) *lowered* coverage. The comparison is deliberately asymmetric — the router
 was fine-tuned on the corpus's link graph, the baseline is zero-shot on it — so the associative
 win means a router that *learned* the associations generalizes to novel second-hop phrasings that
-cosine similarity cannot bridge. **A striking control (Arm D):** a **tiny from-scratch character-level
-CNN with *no* pretraining** also beats the baseline on associative recall. The margin is narrow at 1.3M
-parameters (HIT@10 0.643 vs 0.579, paired +0.064, 95 % CI [+0.003, +0.120]) and clear at 10.1M (0.723,
-+0.144 [+0.085, +0.200]), from one training run per size. So much of the associative advantage comes from the
-**routing formulation** (learning the link graph), not pretrained semantics; *symptom* (vocabulary-gap)
-recall stays far below the baseline without pretraining. **On cost,** for associative queries the char-CNN
-is both better and cheaper than the baseline — ~25× fewer FLOPs and ~8× lower latency (2 ms/query on CPU)
-at 1.3M parameters — while the 0.5–3B router pays a
+cosine similarity cannot bridge. **A control without pretraining (Arm D):** a linear layer trained on top of
+*random, untrained* character convolutions also beats the baseline on associative recall, narrowly at 1.3M
+parameters (HIT@10 0.642 vs 0.579, paired +0.063, 95 % CI [+0.010, +0.116], mean of three seeds) and clearly at
+3.9M (0.684) and 10.1M (0.692). Training the convolutions too does not improve on this beyond 0.5M parameters. So
+on this corpus, beating a zero-shot baseline on associative queries takes supervision on query→note pairs, not
+pretrained semantics; reaching the router's level still does. *Symptom* (vocabulary-gap) recall stays far below the
+baseline without pretraining. **On cost,** for associative queries Arm D is better and cheaper than the
+baseline (~25× fewer FLOPs, ~8× lower latency, 2 ms/query on CPU at 1.3M parameters), while the 0.5–3B router pays a
 **~3,000–6,000× compute premium** (it does O(N) forward passes per query) for its top-end recall (§5.5).
-This points to a fully local, laptop-CPU deployment (§12).
 
 ## 1. Hypotheses
 
@@ -89,11 +84,11 @@ the embedding system is weak.
   decomposer's own **topic-recall** (the unrecoverable-miss ceiling). This is an
   established lever (RAG-Fusion / multi-query / sub-question decomposition); the
   contribution is *measuring* it on personal-memory multi-answer against the bar.
-- **Arm D — tiny from-scratch character-level CNN.** A control on the *other* extreme from Arm B: a
-  small char-level CNN (Zhang-style, 28 symbols, 0.5–10M params, **no pretraining**) trained from
-  scratch to classify a query's characters into one of the 672 note indices. It isolates whether the
-  associative advantage is the **routing formulation** or the base model's **pretrained semantics**, and
-  probes how small + local the whole thing can go (§5.4, §12).
+- **Arm D — character-level CNN without pretraining.** A control on the *other* extreme from Arm B: a
+  small char-level CNN (Zhang-style, 28 symbols, 0.5–10M params, **no pretraining**) that classifies a query's
+  characters into one of the 672 note indices. It tests whether the associative advantage needs the base model's
+  **pretrained semantics**, and how small and local the whole thing can go (§5.4, §12). It comes in two variants: the
+  convolutions are either trained, or frozen at their random initial values so that only the last layer learns.
 
 ## 4. Experimental setup
 
@@ -150,9 +145,9 @@ two bridged clusters, 40); avg gold-set size **4.75**. These are eval-only and d
 against train + held-out.
 
 ### 4.5 Hardware & environment
-Consumer hardware: a single 16 GB AMD GPU for Arm B router training/inference and Arm D on CPU;
-the baseline and eval run on CPU (e5-small is tiny). Local LLM generation/augmentation runs on Ollama.
-Seeds fixed (`seed=42`); package versions pinned (`requirements*.txt`).
+Consumer hardware: a single 16 GB AMD GPU (through DirectML) for Arm B training and inference; the baseline, the
+eval and the Arm D runs reported here use the CPU. Local LLM generation/augmentation runs on Ollama.
+Seeds fixed (`seed=42`, plus 43 and 44 for Arm D); package versions pinned (`requirements*.txt`).
 
 ### 4.6 Metrics
 `HIT@{1,4,6,10}`, `MRR` (single-answer), and **`coverage@{1,4,6,10}`** = |gold ∩ top-k| /
@@ -238,7 +233,8 @@ read is HIT@1, which is ceiling-free on both tasks (associative 0.515, symptom 0
 associative HIT@1 is flat (+0.016, n.s.) while symptom HIT@1 climbs (+0.092). We *conjecture* the reason
 is that associative recall is a **formulation** win — learning the `[[wikilink]]` graph, which a mid-size
 model captures fully — whereas symptom recall is a **capacity/semantics** win that keeps paying off with
-scale (Arm D, §5.4, supports this: a *from-scratch* char-CNN already wins associative but stays weak on
+scale (Arm D, §5.4, is consistent with this: a linear layer on random character features already beats the
+baseline on associative recall but stays weak on
 symptom). One honest alternative: symptom simply sits lower, so it has more headroom — but symptom has
 only ~1.7× the room to 1.0 yet gains ~5.5× as much at 3B, and the ceiling-free HIT@1 shows the same split,
 so headroom alone does not explain it.
@@ -313,63 +309,72 @@ queries. The embedding baseline's holistic query is the best
 multi-answer approach here, and the cardinality ceiling says why. (C×B is now *run and measured* — 340
 router inferences over the decomposer's sub-queries — not argued.)
 
-### 5.4 Arm D — tiny from-scratch character-level CNN
+### 5.4 Arm D — character-level CNN without pretraining
 
-A different question: does the associative advantage need a *pretrained* model at all, or does the
-**routing formulation** carry it? Arm D is the extreme test — a **tiny char-level CNN** (Zhang-style
-convolutions, 28 symbols: a–z, space and padding; **no pretraining**) that maps a query's characters straight to a softmax
-over the 672 note indices (a *classifier*, not a generator). It is trained from scratch on the same
-query→slug pairs, and the checkpoint with the best HIT@10 on a 10 % validation split is kept. The learning
-rate decays linearly to zero over the planned number of epochs, so that number matters.
+Does the associative advantage need a *pretrained* model, or is it enough to learn the mapping from queries to
+notes? Arm D is the extreme test: a small character-level CNN (Zhang-style convolutions, 28 symbols: a–z, space
+and padding) that maps a query's characters to a softmax over the 672 note indices. It is a *classifier*, not a
+generator, and it has **no pretraining**. It is trained on the same query→slug pairs as the router.
 
-| char-CNN (from-scratch) | params | epochs | assoc H@1 | **assoc H@10** | paired H@10 vs baseline, 95 % CI | symptom H@10 |
+We report two variants of the same architecture:
+
+- **Frozen.** The embedding and the convolutions keep their random initial values. Only the last, linear layer is
+  trained. The convolutions then act as random detectors of short character sequences.
+- **Trained.** The whole network is trained.
+
+All runs use the CPU, 150 epochs (the learning rate decays linearly to zero over that budget) and the checkpoint
+with the best HIT@10 on a 10 % validation split. Scores are means over seeds 42, 43 and 44, with the range between
+brackets. The paired column compares the seed mean with the baseline, query by query.
+
+| variant | size (total / trained params) | assoc H@1 | **assoc H@10** | paired H@10 vs baseline, 95 % CI | symptom H@10 | multi cov@10 |
 |---|---|---|---|---|---|---|
-| 0.5M | 0.5M | 150 | 0.232 | 0.515 | −0.064 [−0.123, −0.003] | 0.287 |
-| 2M | 1.3M | 50 | 0.272 | 0.573 | — ‡ | 0.332 |
-| 2M | 1.3M | 150 | 0.352 | **0.643** | +0.064 [+0.003, +0.120] | 0.402 |
-| 8M | 3.9M | 50 | 0.371 | 0.685 | +0.107 [+0.048, +0.168] | 0.438 |
-| 16M | 10.1M | 50 | 0.408 | **0.723** | +0.144 [+0.085, +0.200] | 0.471 |
-| *ref* baseline A | — | — | 0.275 | 0.579 | — | 0.669 |
-| *ref* Qwen-1.5B router | — | — | 0.499 | 0.877 | +0.299 [+0.245, +0.355] | 0.794 |
-| *ref* Qwen-3B router | — | — | 0.515 | 0.893 | +0.315 [+0.261, +0.371] | 0.883 |
+| frozen | 0.5M (0.5M / 0.3M) | 0.257 | 0.538 [0.533–0.547] | −0.041 [−0.097, +0.014] | 0.316 | 0.403 |
+| frozen | 2M (1.3M / 0.7M) | 0.357 | **0.642** [0.632–0.651] | **+0.063 [+0.010, +0.116]** | 0.397 | 0.457 |
+| frozen | 8M (3.9M / 1.4M) | 0.392 | **0.684** [0.672–0.693] | **+0.105 [+0.047, +0.160]** | 0.429 | 0.486 |
+| frozen | 16M (10.1M / 2.4M) | 0.419 | **0.692** [0.677–0.715] | **+0.114 [+0.058, +0.168]** | 0.425 | 0.493 |
+| trained | 0.5M | 0.279 | 0.594 [0.568–0.611] | +0.015 [−0.041, +0.071] | 0.371 | 0.431 |
+| trained | 2M | 0.231 | 0.556 [0.520–0.595] | −0.023 [−0.075, +0.032] | 0.342 | 0.388 |
+| trained | 8M (one seed) | 0.200 | 0.501 | −0.077 [−0.139, −0.013] | 0.342 | 0.395 |
+| *ref* baseline A | — | 0.275 | 0.579 | — | 0.669 | **0.677** |
+| *ref* router 1.5B | — | 0.499 | 0.877 | +0.299 [+0.245, +0.355] | 0.794 | 0.579 |
+| *ref* router 3B | — | 0.515 | 0.893 | +0.315 [+0.261, +0.371] | 0.883 | 0.590 |
 
-‡ Its predictions were overwritten by the 150-epoch run, so no paired test is possible.
+![Associative HIT@10 of Arm D by size, for the frozen and the trained variant](arm_d_scaling.svg)
 
-**Are these models converged? Not demonstrated.** Each row is one run with one seed, and the rows do not all
-share the same budget.
+(Figure: `python scripts/plot_scaling.py`. All tests of this section: `verdict.arm_d_by_seed` in
+`results/results.json`.)
 
-- The 0.5M and 2M runs kept their best checkpoint at epochs 149 and 148 of 150, so they used their whole
-  budget. In a separate 2M run with twice the budget, the best epoch was 297 of 300, but validation HIT@10
-  only went from 0.448 to 0.455. The remaining gain looks small, not zero.
-- The 8M and 16M rows used 50 epochs. Tripling the budget helped the 2M model (0.573 → 0.643). Whether it
-  helps the larger ones is not known.
-- An 8M run planned for 150 epochs scored *lower* (associative HIT@10 0.523, below the baseline). Early
-  stopping ended it at epoch 45 with a checkpoint from epoch 6. An earlier version of this text blamed the
-  stopping rule. The more likely reason is that this run was made on CPU, so it is the only one in this section
-  whose convolutions were trained (see the correction at the top).
-  The file is kept as `eval_char_cnn_8M_es.UNRELIABLE.json`.
-- A planned 16M run with early stopping did not finish and gives no result.
+**The finding.** **Random character features and one trained linear layer are enough to beat the embedding baseline
+on associative two-hop recall**, from 1.3M parameters up. The margin is narrow at 1.3M and clear at 3.9M and 10.1M.
+The gain from 1.3M to 3.9M is significant (+0.042 [+0.020, +0.065]), the one from 3.9M to 10.1M is not (+0.009
+[−0.012, +0.032]), so this variant flattens around 0.69. So beating the zero-shot baseline on this axis takes
+neither pretrained semantics nor learned features. It takes supervision: having seen, in training, other
+questions and texts that lead to the same note. That does not make pretraining useless, as the 1.5B router is
+still far ahead (0.877). §10 discusses what such a simple model winning says about the benchmark.
 
-The trainer now always completes the schedule, and the sizes are being rerun with several seeds. One detail
-works against Arm D (and the routers): it returned 10 notes per query where the baseline returned 20, and scoring then removes
-the source note, so its associative HIT@10 sometimes rests on 9 candidates. The results are plotted in
-[`arm_d_scaling.svg`](arm_d_scaling.svg) (regenerate with `python scripts/plot_scaling.py`).
+**Training the convolutions does not help beyond the smallest size.** At 0.5M, the trained variant beats the frozen
+one (+0.056 [+0.020, +0.092]) and ties with the baseline. At 1.3M it is worse than the frozen one (−0.086 [−0.124,
+−0.048]). At 3.9M, in a single run, the gap doubles (−0.182 [−0.230, −0.133]) and the trained network falls
+significantly below the baseline. The validation curves point to overfitting: the trained variant peaks early (best
+epoch between 5 and 36) and then loses 6 to 9 points of validation HIT@10 by the end. The frozen variant improves
+slowly until the end (best epoch between 143 and 150). Its scores may therefore still be a little below what a longer
+budget would give. The 10.1M network was not trained in full: at 3.9M, one run already took 13 hours on CPU.
 
-**The finding.** A **from-scratch tiny char-CNN, with zero pretraining, beats the embedding baseline on
-associative two-hop recall**. At 1.3M parameters the margin is narrow: the interval of the paired difference
-stops just above zero. At 3.9M and 10.1M it is clear, even with the shorter budget. The smallest model does
-not beat the baseline. HIT@10 rises with size in this series (0.515, 0.643, 0.685, 0.723), though budgets
-differ and each point is a single run. So the associative advantage comes largely from the **routing
-formulation** — learning the corpus's `[[wikilink]]` graph
-directly from the query→slug pairs — **not** from a base model's pretrained semantics. The formulation is
-the lever.
+**Symptom stays weak in both variants** (HIT@10 0.32–0.43 vs 0.669, significantly worse at every size), and so does
+multi-answer coverage (0.39–0.49 vs 0.677). Bridging the cause↔symptom vocabulary gap seems to need pretrained
+knowledge. The reading we favour: **associative recall on this corpus is largely a matter of formulation and
+supervision, symptom recall a matter of pretraining.** Invalid-slug rate is 0 (the classes *are* the slugs). §12
+covers the deployment side.
 
-**But symptom stays weak** (HIT@10 0.29–0.47 vs baseline 0.669, significantly worse at every size), and so
-does multi-answer coverage (0.40–0.57 vs 0.677). Bridging the cause↔symptom vocabulary gap seems to need
-pretrained knowledge, which a from-scratch character model does not have. The reading we favour:
-**associative recall is mostly formulation (a tiny scratch model is enough to beat the baseline, though not
-the 1.5B router); symptom recall is mostly pretraining.** Invalid-slug rate is 0 (the classes *are* the slugs). The deployment consequences of
-this tiny-and-local arm are in §12.
+**How the frozen variant came about.** It was first an accident. The runs of July 2026 were meant to train the whole
+network, on the GPU through DirectML. The global max-pooling was written with `Tensor.amax`, whose gradient is wrong
+on that backend: in the 0.5M model, where we checked it, it was exactly zero for the embedding and every
+convolution. These layers never learned, and only the last one did. Those runs were published here as "a CNN trained from scratch". The frozen variant reproduces
+that situation on purpose, on CPU and with three seeds, and lands close to the July scores (HIT@10 0.515 and 0.643 at
+0.5M and 1.3M with 150 epochs, 0.685 and 0.723 at 3.9M and 10.1M with 50 epochs). One July run stood out, an 8M model
+at 0.523. It was the only one made on CPU, so the only one whose convolutions were trained. It was also cut short by
+an early-stopping rule, and its file stays excluded (`eval_char_cnn_8M_es.UNRELIABLE.json`). The trainer now uses an
+operation whose gradient is correct on both backends.
 
 ### 5.5 Cost per query — compute and latency
 
@@ -380,8 +385,9 @@ same-hardware **wall-clock** (median ms/query, every arm timed on the *same CPU*
 
 | Arm (assoc HIT@10) | FLOPs/query | vs. baseline | latency (CPU) | vs. baseline |
 |---|---|---|---|---|
-| char-CNN 2M — 1.3M params (0.643) | **0.24 GFLOP** | **0.04× (25× less)** | **1.96 ms** | **0.12× (8× faster)** |
-| char-CNN 16M — 10M params (0.723) | 2.9 GFLOP | 0.44× | 8.7 ms | 0.55× |
+| D — frozen, 2M — 1.3M params (0.642) | **0.24 GFLOP** | **0.04× (25× less)** | **1.96 ms** | **0.12× (8× faster)** |
+| D — frozen, 8M — 3.9M params (0.684) | 0.96 GFLOP | 0.15× | 3.4 ms | 0.22× |
+| D — frozen, 16M — 10.1M params (0.692) | 2.9 GFLOP | 0.44× | 8.7 ms | 0.55× |
 | **A — embedding e5+BM25 (0.579)** | 6.6 GFLOP | 1× | 15.9 ms | 1× |
 | B — router 0.5B (0.640) | 6.4 TFLOP | ~1,000× | 42 s | ~2,700× |
 | B — router 1.5B (0.877) | 20 TFLOP | ~3,000× | 163 s | ~10,000× |
@@ -417,14 +423,14 @@ char-CNN is lighter in L too); (ii) the baseline's O(N) exact cosine can be drop
 ANN index (unnecessary at N=672), while the char-CNN head and the router's per-slug scoring are inherently
 O(N) in the note count.
 
-**The cost–accuracy frontier.** On associative recall the three cheap-to-dear points are: baseline 0.579
-(6.6 GFLOP) → **char-CNN 0.643 at 0.24 GFLOP** → router 0.877 at 20 TFLOP. So **on associative queries** the
-char-CNN Pareto-dominates the embedding baseline — it is *both* cheaper (25× fewer FLOPs, 8× lower latency)
-*and* better, narrowly at 1.3M parameters and clearly at 10M (2.9 GFLOP, 0.723). It does not dominate it
-overall, since symptom and multi-answer recall are much lower. Arm D is therefore a candidate **specialist**
-for associative queries, not a replacement for the baseline. The 1.5B/3B router buys the *highest* associative recall (0.877/0.893), but at a **~3,000–6,000×
-compute premium** that is only worth paying where that top-end recall is the goal and a GPU is on hand.
-This is the quantitative backbone of the deployment discussion in §12.
+**The cost–accuracy frontier.** On associative recall the points from cheap to dear are: Arm D 0.642
+at 0.24 GFLOP, baseline 0.579 at 6.6 GFLOP, router 0.877 at 20 TFLOP. So **on associative queries** Arm D in its
+frozen form Pareto-dominates the embedding baseline: it is cheaper (25× fewer FLOPs, 8× lower latency) and
+better, narrowly at 1.3M parameters and clearly at 3.9M and 10.1M. It does not dominate it overall, since symptom
+and multi-answer recall are much lower. Arm D is therefore a candidate **specialist** for associative queries,
+not a replacement for the baseline. The 1.5B/3B router buys the *highest* associative recall (0.877/0.893), but at
+a **~3,000–6,000× compute premium** that is only worth paying where that top-end recall is the goal and a GPU is
+on hand. This is the quantitative backbone of the deployment discussion in §12.
 
 ## 6. Distance to the bar (per subset)
 
@@ -469,8 +475,8 @@ arm clears the bar: associative HIT@1 reaches only 0.515.
   CI [+0.058, +0.119]). So H2's "bigger ≠ proportionally better" holds for the associative axis but fails
   for symptom. Best evidence is the ceiling-free HIT@1 (both tasks well under 1.0): associative flat,
   symptom climbing. We *conjecture* the split is **formulation vs capacity** — associative recall is
-  learning the link graph (a mid-size model already captures it; a from-scratch char-CNN also beats the baseline on it, §5.4),
-  while symptom recall needs pretrained semantics that scale keeps improving. (Alternative — symptom just
+  learning the link graph (a mid-size model already captures it; a linear layer on random character features also
+  beats the baseline on it, §5.4), while symptom recall needs pretrained semantics that scale keeps improving. (Alternative — symptom just
   has more headroom — is weak here: it has ~1.7× the room but ~5.5× the 3B gain, and HIT@1 removes the
   ceiling entirely.)
 - **Absolute bar — still unmet by every arm.** Beating the bar-setter ≠ reaching the north-star: the best
@@ -568,13 +574,21 @@ and the paired tests of Arms B and D against the baseline are in `results/result
   associations?), not an unfair setup — but the associative win must be read as "learned-graph
   generalisation to novel phrasings," not "generation reasons better." The source-A exclusion (§4.2)
   removes a distractor and *helps* the baseline, so the measured router margin is conservative.
-- **Single run per size, one seed.** Each router size is one LoRA run at seed 42, and each char-CNN row in
-  §5.4 is one run too; no seed variance is reported. The 0.5B→1.5B jump is far larger than plausible seed noise, but the exact magnitudes carry
-  single-run uncertainty on top of the reported bootstrap CIs.
-- **Arm D convergence is not established.** The training budgets differ between sizes, the two smallest
-  models used their whole budget, and the only longer 8M run was cut short by a flawed stopping rule (§5.4).
-  The sign of the associative result at 3.9M and 10.1M does not depend on this, but the shape of the scaling
-  curve does.
+- **Seeds.** Each router size is one LoRA run at seed 42, with no seed variance reported. The 0.5B→1.5B jump is far
+  larger than plausible seed noise, but the exact magnitudes carry single-run uncertainty on top of the bootstrap
+  CIs. Arm D has three seeds per size, except the fully trained 3.9M (one seed) and 10.1M (not run) models. Its
+  intervals cover the sampling of queries, not the spread between seeds, which §5.4 reports separately.
+- **The fully trained Arm D was not tuned.** Its learning rate and dropout were set in July, on runs whose
+  convolutions were not learning (§5.4). It overfits early, and better regularisation could raise it. The results
+  say that this recipe gains nothing from training the convolutions beyond 0.5M parameters, not that no recipe would.
+- **Train and held-out questions come from the same generator.** A linear model on random character features can
+  only pick up surface regularities of the questions. That it beats the baseline on associative queries suggests that
+  part of this benchmark can be solved from wording shared between the training and held-out questions about a same
+  note. No held-out question appears in train (§4.2), but this overlap in wording is not measured. It may also help
+  the router, and it would be smaller with questions written by someone else.
+- **DirectML.** The router (Arm B) was trained on the same GPU backend that broke Arm D. It does not use the
+  faulty operation. On a small model with the same architecture and random weights, its DirectML gradients match
+  the CPU ones (cosine ≈ 1.000). The check was not repeated on the real 0.5B–3B weights.
 - **Compute budget bounds the sweeps.** The router sweep is complete through 3B, with one seed per size
   (above). A 7B+ router would firm up the associative-plateau claim (the 3B−1.5B CI still
   admits a small real effect), but the narrow claim — *no significant gain past 1.5B, versus a large one
@@ -611,53 +625,46 @@ router is a targeted specialist, and the experiment shows it becomes a *good* on
 
 ## 12. Feasibility on consumer hardware
 
-The most practically deployable arm turned out to be the one we almost didn't try: a **tiny
-from-scratch character-level CNN** (Arm D — 28 symbols, 0.5–10M parameters) that maps a query's
-characters straight to a note index. With **no pretraining** it already **beats the embedding baseline
-on associative two-hop recall** from 1.3M parameters up, though it stays well below it on symptom queries. Because it is small, character-level, and
-structurally simple, it opens a deployment story the larger router cannot match: **you can add a note
-to your memory on a laptop, in real time, on CPU alone.**
+The cheapest arm to deploy is Arm D in its frozen form (§5.4): random character convolutions and one trained
+linear layer, with 0.5–10M parameters in total. It beats the embedding baseline on associative two-hop recall
+from 1.3M parameters up, and stays well below it on symptom queries. Because it is this simple, it suggests a
+deployment the larger router cannot match: **adding a note to the memory on a laptop, on CPU alone.**
 
-Querying is just as cheap. Retrieval is a single CPU forward pass — **~2 ms/query** (§5.5), 8× faster and
-25× fewer FLOPs than the embedding baseline, versus **minutes** per query for the router on the same CPU
-(the router deploys on a GPU; the char-CNN does not need one). So *both* sides — read and write — run
-comfortably on a laptop CPU, which the 0.5–3B router (3,000–6,000× the baseline's compute, §5.5) cannot.
+Querying is cheap too. Retrieval is a single CPU forward pass, **~2 ms/query** at 1.3M parameters (§5.5). That is
+8× faster than the embedding baseline with 25× fewer FLOPs, where the router takes **minutes** per query on the
+same CPU. Reading and writing could both run on a laptop without a GPU, which the 0.5–3B router cannot do.
 
-**Why adding a note is cheap.** The char-CNN factors into two parts:
+**Why adding a note should be cheap.** The model has two parts:
 
-- an **encoder** (the convolutions) that turns a query into a fixed feature vector, and
-- a **head** (one linear layer) that scores each of the *N* notes from that vector.
+- an **encoder** (the embedding and the convolutions) that turns a query into a fixed feature vector. In the
+  frozen form it is random and is never trained, so a seed is enough to rebuild it;
+- a **head** (one linear layer) that scores each of the *N* notes from that vector. Everything the model has
+  learned is here.
 
-Each note is exactly **one row** of the head's weight matrix (length = channels × #kernels ≈ 1–5k).
-Adding a note = **appending one row**: you *freeze the encoder* (trained once, on the desktop) and learn
-only that new row. It is a partial update — a single slice of one matrix changes, everything else stays
-frozen. Three ways to fit the row, cheapest first:
+Each note is exactly **one row** of the head's weight matrix (length = channels × number of kernel sizes, so
+0.5–3.6k). Adding a note means **appending one row** and leaving the rest unchanged. Three ways to fit that row,
+cheapest first:
 
-1. **Prototype** — encode a few example queries for the note (or just its title/summary), average the
-   feature vectors; *that* is the row. No training, one forward pass, instant.
-2. **Closed-form ridge / least-squares** on the frozen features — deterministic, no learning rate, no
-   loop; a small matrix solve in milliseconds.
-3. **A few SGD steps** on that row only — slightly more accurate, seconds.
+1. **Prototype.** Encode a few example queries for the note (or just its title and summary) and average the
+   feature vectors. No training, one forward pass.
+2. **Closed-form ridge / least squares** on the features. Deterministic, no learning rate, a small matrix solve.
+3. **A few SGD steps** on that row only.
 
-All three run on a **CPU-only laptop** (e.g. a Dell Pro 16 Plus) in a fraction of a second — encoding
-3–5 examples and fitting ~1–5k weights needs no NPU or iGPU. A note can be added *while typing*, on
-battery, without the machine warming up. The encoder is a few MB; the whole index is the head matrix.
+All three are small enough for a laptop CPU.
 
-**Honest caveats.**
+**Caveats.**
 
-- **Domain drift.** A hot-added note is well-represented only if it lies in a domain the frozen encoder
-  already understands (franglais vocabulary/patterns it saw in training). A note from an entirely new
-  domain gets poor frozen features → weaker retrieval, and the drift accumulates as the vault evolves.
-- **Associative links do not bake in for free.** The char-CNN's associative strength comes from training
-  the *encoder* on the link graph — that skill lives in the encoder, not the head. So a hot-added note is
-  immediately findable by **direct / symptom-style** queries, but its **two-hop associative** reachability
-  stays weak until a real **consolidation**: a periodic full retrain on the desktop that re-folds the
-  whole graph into the encoder.
+- **None of this is measured.** The head was trained on all notes at once. A row fitted alone, against rows that
+  were trained together, may be badly calibrated. Retrieval quality after a hot-add is the clearest next
+  experiment for this arm.
+- **Links have to be in the examples.** The associative skill of the frozen form comes from the query→note pairs
+  seen by the head, including the questions and source-note summaries that should lead to the note. A row fitted
+  only on the note's own title and summary has not seen any of them, so its two-hop reachability should stay weak
+  until those pairs are added or the head is retrained. Retraining the head alone took between 2 and 30 minutes
+  here, on a few CPU cores shared with other jobs.
+- **An earlier version of this section was wrong on this point.** It placed the associative skill in a *trained*
+  encoder. In the runs it was based on, the encoder had not been trained (§5.4).
 
-This is exactly the **fast / slow** split the memory-in-weights literature describes (§8): **fast weights
-= a head-row add on the laptop** (instant, findable now), **slow consolidation = a periodic retrain on
-the desktop** (bakes the associations). The mechanism has established names — **class-incremental
-learning**, **linear probing**, and **prototypical networks** — so this is a known, sound design.
-
-*(This is a feasibility argument from the architecture, not an evaluated result: hot-add retrieval quality
-and drift are not measured here. It is the clearest next experiment for the char-CNN arm.)*
+This is close to the **fast / slow** split of the memory-in-weights literature (§8): a row added on the laptop,
+then a periodic retraining of the head on all pairs. The parts have established names: **class-incremental
+learning**, **linear probing**, **random features** and **prototypical networks**.
